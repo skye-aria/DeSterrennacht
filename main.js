@@ -71,7 +71,7 @@ const mat = new THREE.ShaderMaterial({
       vColor = aColorBase;
       vColorAlt = aColorAlt;
       vSeed = aSeed;
-      vFade = 1.0 - smoothstep(42.0, 95.0, -mv.z);     // 距離 LOD 淡出
+      vFade = 1.0 - smoothstep(180.0, 320.0, -mv.z);     // 距離 LOD 淡出
     }
   `,
   fragmentShader: `

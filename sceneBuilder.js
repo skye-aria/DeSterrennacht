@@ -27,9 +27,10 @@ export function buildScene() {
   const mix = (c1, c2, t) => [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)];
 
   const BLUE_DEEP = hex('#0a193a'), BLUE_MID = hex('#1e3a8a'), BLUE_LIGHT = hex('#3b82f6');
+  const SKY_BLUE = hex('#7dd3fc');
   const WHITE = hex('#f8fafc'), YELLOW = hex('#fde047'), GOLD = hex('#fbbf24');
   const ORANGE = hex('#f97316'), RUST = hex('#5c2318');
-  const CYP_DARK = hex('#141210'), CYP_OLIVE = hex('#2a3a1e');
+  const CYP_DARK = hex('#0d1410'), CYP_OLIVE = hex('#243420');
   const MTN_A = hex('#1a2450'), MTN_B = hex('#232f5e');
   const RIDGE_A = hex('#60a5fa'), RIDGE_B = hex('#fde68a');
   const HOUSE = hex('#3a4a72'), ROOF = hex('#bfdbfe'), WIN = hex('#fb923c');
@@ -47,7 +48,7 @@ export function buildScene() {
     n++;
   }
 
-  // —— 統一流場：雙渦旋（加強權重）+ 銀河光帶 + 微風 ——
+  // —— 統一流場：雙渦旋 + 銀河光帶 + 微風 ——
   const bandY = x => lerp(-8, 22, (55 - x) / 110) + Math.sin(x * 0.09) * 2.4;
   function skyFlow(x, y) {
     const d1 = Math.hypot(x + 6, y - 8) + 0.001;
@@ -64,7 +65,9 @@ export function buildScene() {
     return [fx / m, fy / m, pd];
   }
 
-  // —— 天空主筆觸（擴大範圍，深藍→群青→乳白→亮黃）——
+  const dVortex = (x, y) => Math.min(Math.hypot(x + 6, y - 8), Math.hypot(x - 12, y - 5));
+
+  // —— 天空主筆觸（渦旋中心平滑化，範圍擴大）——
   const SKY_N = 50000;
   for (let i = 0; i < SKY_N; i++) {
     const x = rr(-85, 85), y = rr(-12, 50);
@@ -78,12 +81,13 @@ export function buildScene() {
     c = mix(c, BLUE_LIGHT, vortex * 0.45);
     c = mix(c, WHITE, flow * 0.8);
     if (flow > 0.5) c = mix(c, YELLOW, (flow - 0.5) * 1.55);
-    const sx = rr(2.8, 5.5) * (0.75 + flow * 0.55);
-    const sy = rr(0.65, 1.05);
+    let sx, sy;
+    if (dVortex(x, y) < 8) { sx = rr(1.4, 2.4); sy = rr(0.4, 0.6); }   // 中心區縮半
+    else { sx = rr(2.8, 5.5) * (0.75 + flow * 0.55); sy = rr(0.65, 1.05); }
     add(x, y, rr(-37, -31), r, sx, sy, c, mix(c, WHITE, 0.2), 0);
   }
 
-  // —— 渦旋長弧筆觸：天藍 / 乳白，沿渦旋打轉 ——
+  // —— 渦旋長弧筆觸（天藍 / 乳白，中心區同步縮半）——
   for (const [cx, cy, R] of [[-6, 8, 7], [12, 5, 5]]) {
     for (let i = 0; i < 2600; i++) {
       const a = rand() * TAU;
@@ -92,7 +96,9 @@ export function buildScene() {
       const y = cy + Math.sin(a) * rad;
       const [fx, fy] = skyFlow(x, y);
       const c = mix(BLUE_LIGHT, WHITE, rand() * 0.7);
-      add(x, y, rr(-37, -31), Math.atan2(fy, fx), rr(3.5, 6.5), rr(0.5, 0.9), c, WHITE, 0);
+      let sx = rr(3.5, 6.5), sy = rr(0.5, 0.9);
+      if (Math.hypot(x - cx, y - cy) < 8) { sx = rr(1.4, 2.4); sy = rr(0.4, 0.6); }
+      add(x, y, rr(-37, -31), Math.atan2(fy, fx), sx, sy, c, WHITE, 0);
     }
   }
 
@@ -103,29 +109,34 @@ export function buildScene() {
     add(x, y, -36, Math.atan2(fy, fx), rr(1.4, 2.4), rr(0.3, 0.5), mix(BLUE_LIGHT, WHITE, rand() * 0.5), WHITE, 2);
   }
 
-  // —— 10 顆發光星辰（光暈 = 圓周切線，細膩尺寸）——
+  // —— 光暈統一函式：3 圈、間距 0.85、淡黃→天藍淡出 ——
+  function glowRings(cx, cy, baseRad, ringGap, kind2) {
+    for (let ring = 1; ring <= 3; ring++) {
+      const rad = baseRad + ring * ringGap;
+      const count = 26 + ring * 12;
+      for (let j = 0; j < count; j++) {
+        const a = (j / count) * TAU + rand() * 0.12;
+        const c = mix(YELLOW, SKY_BLUE, ((ring - 1) / 2) * 0.65 + rand() * 0.25);
+        add(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, -28.6,
+            a + Math.PI / 2, rr(1.4, 2.2), rr(0.35, 0.5), c, WHITE, kind2);
+      }
+    }
+  }
+
+  // —— 10 顆發光星辰 ——
   const STARS = [[-38, 24], [-24, 14], [-8, 28], [2, 17], [14, 26], [24, 10], [40, 8], [-34, 6], [-4, 10], [20, 32]];
   for (const [sx, sy] of STARS) {
     const size = rr(0.8, 1.5);
-    for (let j = 0; j < 40; j++) {
+    for (let j = 0; j < 36; j++) {
       const a = rand() * TAU, d = rand() * size * 0.7;
       const c = mix(WHITE, YELLOW, rand() * 0.4);
       add(sx + Math.cos(a) * d, sy + Math.sin(a) * d, -29,
           Math.atan2(Math.sin(a), Math.cos(a)) + Math.PI / 2, rr(1.4, 2.2), rr(0.35, 0.5), c, WHITE, 2);
     }
-    for (let ring = 1; ring <= 3; ring++) {
-      const rad = size * 0.9 + ring * 1.1;
-      const count = 24 + ring * 12;
-      for (let j = 0; j < count; j++) {
-        const a = (j / count) * TAU + rand() * 0.12;
-        const c = mix(YELLOW, WHITE, rand() * 0.45);
-        add(sx + Math.cos(a) * rad, sy + Math.sin(a) * rad, -28.6,
-            Math.atan2(Math.sin(a), Math.cos(a)) + Math.PI / 2, rr(1.4, 2.2), rr(0.35, 0.5), c, WHITE, 2);
-      }
-    }
+    glowRings(sx, sy, size * 0.9, 0.85, 2);
   }
 
-  // —— 右上金橘 C 字型新月（開口朝左）＋緊密同心弧光暈 ——
+  // —— 右上金橘 C 字型新月（開口朝左）——
   {
     const mx = 32, my = 22, R = 4.5;
     for (let j = 0; j < 90; j++) {
@@ -139,31 +150,22 @@ export function buildScene() {
       add(mx + Math.cos(a) * rad, my + Math.sin(a) * rad, -27.8, a + Math.PI / 2,
           rr(1.8, 3.4), rr(0.55, 0.85), mix(ORANGE, YELLOW, rand() * 0.6), ORANGE, 1);
     }
-    for (let ring = 1; ring <= 4; ring++) {
-      const rad = R + 0.8 + ring * 1.15;
-      const count = 46 + ring * 12;
-      for (let j = 0; j < count; j++) {
-        const a = (j / count) * TAU;
-        const c = mix(YELLOW, WHITE, rand() * 0.4);
-        add(mx + Math.cos(a) * rad + rr(-0.3, 0.3), my + Math.sin(a) * rad + rr(-0.3, 0.3), -28.2,
-            Math.atan2(Math.sin(a), Math.cos(a)) + Math.PI / 2, rr(1.4, 2.2), rr(0.35, 0.5), c, WHITE, 1);
-      }
-    }
+    glowRings(mx, my, R + 0.6, 0.85, 1);
   }
 
-  // —— 左前景火焰狀絲柏樹（垂直拉伸、頂端抽細）——
+  // —— 左前景火焰狀絲柏樹（Y=-28~25，深炭黑/墨綠壓住紅褐）——
   {
-    const baseX = -26, baseY = -4, topY = 38;
-    const pal = [CYP_DARK, CYP_OLIVE, RUST];
-    for (let j = 0; j < 2600; j++) {
+    const baseX = -26, baseY = -28, topY = 25;
+    for (let j = 0; j < 3000; j++) {
       const t = Math.pow(rand(), 0.85);
       const y = baseY + t * (topY - baseY);
       const wiggle = Math.sin(t * 6.3) * 1.3 + Math.sin(t * 12.7) * 0.5;
       const width = lerp(4.5, 0.3, Math.pow(t, 1.35));
       const x = baseX + wiggle + rr(-width * 0.45, width * 0.45);
       const r = Math.PI * 0.5 + Math.sin(t * 6.3) * 0.08 + rr(-0.05, 0.05);
-      const c = pal[Math.floor(rand() * 3)];
-      add(x, y, 5 + rr(-0.4, 0.4), r, rr(2.6, 5.4), rr(0.5, 0.95), c, RUST, 3.5);
+      const roll = rand();
+      const c = roll < 0.42 ? CYP_DARK : (roll < 0.82 ? CYP_OLIVE : RUST);
+      add(x, y, 5 + rr(-0.4, 0.4), r, rr(1.5, 2.8), rr(0.45, 0.75), c, mix(c, RUST, 0.35), 3.5);
     }
   }
 
@@ -184,7 +186,7 @@ export function buildScene() {
   ridgeStrokes(-18, x => -13 + Math.sin(x * 0.085 + 1.2) * 2.6 + Math.sin(x * 0.21 + 0.5) * 1.3, MTN_A, RIDGE_A, 1.5, 2.6);
   ridgeStrokes(-12.5, x => -9.5 + Math.sin(x * 0.07 + 2.0) * 2.4 + Math.sin(x * 0.17) * 1.5, MTN_B, RIDGE_B, 1.35, 2.3);
 
-  // —— 山腳下：18 間小屋（屋頂縮小一半）——
+  // —— 山腳下：18 間小屋（屋頂縮小）——
   const HOUSES = [-48, -41, -34, -27, -21, -16, -11, -6, 9, 14, 19, 24, 29, 35, 40, 45, -44, -13];
   for (const hx of HOUSES) {
     const w = rr(3.5, 5), h = rr(3, 5.5), hy = rr(-27, -23);
@@ -204,7 +206,7 @@ export function buildScene() {
     add(hx + rr(-1.2, 1.2), hy + h * 0.3, -11.3, Math.PI / 2, 0.9, 0.42, WIN, GOLD, 4);
   }
 
-  // —— 灰藍教堂鐘樓（尖頂三角錐，斜向收尖）——
+  // —— 灰藍教堂鐘樓（尖頂三角錐）——
   {
     const cx = 4, cyBase = -26.5;
     for (let yy = cyBase; yy < cyBase + 8; yy += 1.2) {
