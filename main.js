@@ -54,10 +54,10 @@ const mat = new THREE.ShaderMaterial({
     varying vec2 vLocal;
     varying float vFade;
     void main() {
-      vec2 quad = position.xy * 2.0;                 // [-1, 1]
+      vec2 quad = position.xy * 2.0;
       float cs = cos(aRotation), sn = sin(aRotation);
-      vec2 rot = vec2(quad.x * cs - quad.y * sn, quad.x * sn + quad.y * cs);
-      rot *= aScale;                                  // scaleX / scaleY
+      vec2 rot = quad * aScale;
+      rot = vec2(rot.x * cs - rot.y * sn, rot.x * sn + rot.y * cs);
       vec4 center = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
       vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
       vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
