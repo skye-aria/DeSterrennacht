@@ -71,7 +71,7 @@ export function buildScene() {
     const [fx, fy, pd] = skyFlow(x, y);
     const r = Math.atan2(fy, fx);
     const flow = clamp01(1 - pd / 10);
-    const vortex = clamp01(Math.exp(-Math.hypot(x + 6, y - 8) ** 2 / 200) + Math.exp(-Math.hypot(x - 12, y - 5) ** 2 / 128));
+    const vortex = clamp01(Math.exp(-(Math.hypot(x + 6, y - 8) ** 2) / 200) + Math.exp(-(Math.hypot(x - 12, y - 5) ** 2) / 128));
     let c = mix(BLUE_DEEP, BLUE_MID, clamp01((y + 5) / 45 * 0.65 + vortex * 0.55));
     c = mix(c, BLUE_LIGHT, vortex * 0.45);
     c = mix(c, WHITE, flow * 0.8);
