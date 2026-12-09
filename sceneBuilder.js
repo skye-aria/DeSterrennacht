@@ -25,7 +25,6 @@ export function buildScene() {
   const CYP_DARK = hex('#0d1410'), CYP_OLIVE = hex('#243420');
   const MTN_FAR = hex('#162955'), MTN_MID = hex('#271e52'), MTN_NEAR = hex('#133c46');
   const HI_FAR = hex('#60a5fa'), HI_MID = hex('#818cf8'), HI_NEAR = hex('#5eead4');
-  const GROUND_A = hex('#12281c'), GROUND_B = hex('#1b1533'), GROUND_HI = hex('#2b5a3c');
   const HOUSE = hex('#3a4a72'), ROOF = hex('#bfdbfe'), WIN = hex('#fb923c');
   const BUSH = hex('#1e3b2a'), BUSH_HI = hex('#2f5a3c');
 
@@ -236,16 +235,47 @@ export function buildScene() {
     }
   }
 
-  // —— 前景地面底座（Z = 2 ~ 8）——
-  for (let x = -62; x <= 62; x += 1.2) {
-    const z = rr(2, 8);
-    const edge = -17.5 + Math.sin(x * 0.07 + 0.8) * 2.0 + Math.sin(x * 0.16 + 2.2) * 1.2;
-    const slope = (Math.sin((x + 1.5) * 0.07 + 0.8) - Math.sin((x - 1.5) * 0.07 + 0.8)) * 0.667;
-    add(x, edge, z, Math.atan2(slope, 1) * 0.5, 1.8, 0.32, GROUND_HI, mix(GROUND_HI, WHITE, 0.25), 4);
-    for (let y = edge; y > -21; y -= 2.0) {
-      const c = mix(GROUND_A, GROUND_B, rand() * 0.55);
-      add(x + rr(-0.4, 0.4), y, z + rr(-0.6, 0.6), rr(-0.15, 0.15), rr(2.6, 4.4), rr(0.5, 0.85), c, mix(c, GROUND_HI, 0.3), 4);
-    }
+  // —— 前景地面：立體起伏草坡（Z = -8 ~ 16）——
+  const GR_DEEP = hex('#0d2b22'), GR_BLUE = hex('#123842');
+  const GR_OLIVE = hex('#2d5a27'), GR_LIME = hex('#4d7c2c'), GR_OCHRE = hex('#856822');
+
+  function groundY(x, z) {
+    let y = -19.5 + Math.sin(x * 0.06 + 0.8) * 2.2 + Math.sin(x * 0.14 + 2.2) * 1.3;
+    y += Math.sin(z * 0.35 + x * 0.05) * 0.9;
+    const d2 = (x + 26) * (x + 26) + (z - 5) * (z - 5);
+    y += 5.5 * Math.exp(-d2 / 55);                    // 絲柏樹周圍隆起的小山丘
+    y += 1.6 * (1 - clamp01((z + 8) / 24));            // 向小鎮方向略隆起
+    return y;
+  }
+
+  // —— 11,000 筆斜向交織草叢 ——
+  const GROUND_N = 11000;
+  for (let i = 0; i < GROUND_N; i++) {
+    const x = rr(-75, 75), z = rr(-8, 16);
+    const gy = groundY(x, z);
+    const depth = Math.pow(rand(), 1.35) * 11.0;
+    const y = gy - depth + rr(-0.4, 0.4);
+    const slope = (groundY(x + 2, z) - groundY(x - 2, z)) / 4;
+    const r = rr(35, 145) * Math.PI / 180 + Math.atan2(slope, 1) * 0.8 + Math.sin(x * 0.1 + z * 0.2) * 0.15 + rr(-0.12, 0.12);
+    const hNorm = clamp01((y + 22) / 9);
+    let c;
+    if (hNorm < 0.35) c = mix(GR_DEEP, GR_BLUE, hNorm / 0.35);
+    else if (hNorm < 0.7) c = mix(GR_BLUE, GR_OLIVE, (hNorm - 0.35) / 0.35);
+    else c = mix(GR_OLIVE, GR_LIME, (hNorm - 0.7) / 0.3);
+    if (hNorm > 0.68 && rand() < 0.18) c = mix(c, GR_OCHRE, 0.8);
+    const j = rr(-0.05, 0.05);
+    c = [clamp01(c[0] + j), clamp01(c[1] + j), clamp01(c[2] + j)];
+    const c2 = hNorm > 0.68 ? mix(c, GR_LIME, 0.45) : mix(c, GR_DEEP, 0.42);
+    add(x + rr(-0.4, 0.4), y, z + rr(-0.8, 0.8), r, rr(2.2, 4.0), rr(0.5, 0.8), c, c2, 4);
+  }
+
+  // —— 坡頂高光草尖 ——
+  for (let x = -74; x <= 74; x += 2.2) {
+    const z = rr(-8, 16);
+    const gy = groundY(x, z);
+    const slope = (groundY(x + 2, z) - groundY(x - 2, z)) / 4;
+    const c = rand() < 0.5 ? GR_LIME : GR_OCHRE;
+    add(x, gy + 0.15, z, Math.atan2(slope, 1) + rr(-0.1, 0.1), 1.6, 0.3, c, mix(c, WHITE, 0.25), 4);
   }
 
   return {
