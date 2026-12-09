@@ -1,214 +1,222 @@
-import * as THREE from 'three';
+// sceneBuilder.js — 筆觸資料生成器（純數學，不依賴 three）
+// 回傳：{ count, positions, rotations, scales, colBase, colAlt, seeds, kinds }
+export function buildScene() {
+  const MAX = 90000;
+  const pos = new Float32Array(MAX * 3);
+  const rot = new Float32Array(MAX);
+  const scl = new Float32Array(MAX * 2);
+  const cA = new Float32Array(MAX * 3);
+  const cB = new Float32Array(MAX * 3);
+  const seed = new Float32Array(MAX);
+  const kind = new Float32Array(MAX);
+  let n = 0;
 
-const rand = (a, b) => a + Math.random() * (b - a);
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const col = (h) => new THREE.Color(h);
-const dark = (c, f) => c.clone().multiplyScalar(f);
-const mix = (a, b, t) => col(a).lerp(col(b), t);
+  const TAU = Math.PI * 2;
+  let rngState = 987654321;
+  const rand = () => {
+    rngState = (rngState * 16807) % 2147483647;
+    return (rngState - 1) / 2147483646;
+  };
+  const rr = (a, b) => a + rand() * (b - a);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
+  const hex = h => {
+    const v = parseInt(h.slice(1), 16);
+    return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+  };
+  const mix = (c1, c2, t) => [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)];
 
-export function populateScene(mesh, geo, TOTAL) {
-  const base = new Float32Array(TOTAL * 3);
-  const alt = new Float32Array(TOTAL * 3);
-  const seed = new Float32Array(TOTAL);
-  const kind = new Float32Array(TOTAL);
-  const rot = new Float32Array(TOTAL);
+  const BLUE_DEEP = hex('#0a193a'), BLUE_MID = hex('#1e3a8a'), BLUE_LIGHT = hex('#3b82f6');
+  const WHITE = hex('#f8fafc'), YELLOW = hex('#fde047'), GOLD = hex('#fbbf24');
+  const ORANGE = hex('#f97316'), RUST = hex('#5c2318');
+  const CYP_DARK = hex('#141210'), CYP_OLIVE = hex('#2a3a1e');
+  const MTN_A = hex('#1a2450'), MTN_B = hex('#232f5e');
+  const RIDGE_A = hex('#60a5fa'), RIDGE_B = hex('#fde68a');
+  const HOUSE = hex('#3a4a72'), ROOF = hex('#bfdbfe'), WIN = hex('#fb923c');
+  const BUSH = hex('#1e3b2a'), BUSH_HI = hex('#2f5a3c');
 
-  geo.setAttribute('aColorBase', new THREE.InstancedBufferAttribute(base, 3));
-  geo.setAttribute('aColorAlt', new THREE.InstancedBufferAttribute(alt, 3));
-  geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 1));
-  geo.setAttribute('aKind', new THREE.InstancedBufferAttribute(kind, 1));
-  geo.setAttribute('aRotation', new THREE.InstancedBufferAttribute(rot, 1));
-
-  const dummy = new THREE.Object3D();
-  let idx = 0;
-
-  function add(x, y, z, sx, sy, ang, bc, ac, k) {
-    if (idx >= TOTAL) return;
-    dummy.position.set(x, y, z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(sx, sy, 1);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(idx, dummy.matrix);
-    base[idx * 3] = bc.r; base[idx * 3 + 1] = bc.g; base[idx * 3 + 2] = bc.b;
-    alt[idx * 3] = ac.r; alt[idx * 3 + 1] = ac.g; alt[idx * 3 + 2] = ac.b;
-    seed[idx] = Math.random();
-    kind[idx] = k;
-    rot[idx] = ang;
-    idx++;
+  function add(x, y, z, r, sx, sy, c1, c2, k) {
+    if (n >= MAX) return;
+    pos[n * 3] = x; pos[n * 3 + 1] = y; pos[n * 3 + 2] = z;
+    rot[n] = r;
+    scl[n * 2] = sx; scl[n * 2 + 1] = sy;
+    cA[n * 3] = c1[0]; cA[n * 3 + 1] = c1[1]; cA[n * 3 + 2] = c1[2];
+    cB[n * 3] = c2[0]; cB[n * 3 + 1] = c2[1]; cB[n * 3 + 2] = c2[2];
+    seed[n] = rand();
+    kind[n] = k;
+    n++;
   }
 
-  // 1) 底層藍天：Z=-38~-35，最遠
-  const skyPal = [0x0b1d45, 0x1d4ed8, 0x38bdf8, 0x2fb8a8, 0x0b1d45, 0x1d4ed8];
-  for (let i = 0; i < 115000 && idx < TOTAL; i++) {
-    const u = Math.random() * 2 - 1;
-    const v = Math.random() * 2 - 1;
-    const x = u * 60;
-    const y = 8 + v * 37.5;
-    const z = -38 + Math.random() * 3;
-    const fx = Math.sin(y * 0.22 + x * 0.13) + Math.cos(x * 0.2);
-    const fy = Math.cos(x * 0.24 + y * 0.16);
-    const c = mix(pick(skyPal), pick([0x0b1d45, 0x38bdf8]), Math.random() * 0.55);
-    add(x, y, z, rand(1.1, 2.5), rand(0.4, 0.8), Math.atan2(fy, fx), c, dark(c, 0.4), 0);
+  // —— 統一流場：雙渦旋 + 銀河光帶 + 微風 ——
+  const bandY = x => lerp(-8, 22, (55 - x) / 110) + Math.sin(x * 0.09) * 2.4;
+  function skyFlow(x, y) {
+    const d1 = Math.hypot(x + 6, y - 8) + 0.001;
+    const w1 = Math.exp(-(d1 * d1) / 162);                 // 順時針主渦旋
+    const f1x = (y - 8) / d1 * w1, f1y = -(x + 6) / d1 * w1;
+    const d2 = Math.hypot(x - 12, y - 5) + 0.001;
+    const w2 = Math.exp(-(d2 * d2) / 98);                  // 逆時針副渦旋
+    const f2x = -(y - 5) / d2 * w2, f2y = (x - 12) / d2 * w2;
+    const pd = Math.abs(y - bandY(x));
+    const wB = Math.exp(-(pd * pd) / 20.5);                // 光帶流向
+    let fx = f1x + f2x - wB - 0.12;
+    let fy = f1y + f2y + 0.273 * wB + 0.06;
+    const m = Math.hypot(fx, fy) + 0.0001;
+    return [fx / m, fy / m, pd];
   }
 
-  // 2) 雙渦旋 + 銀河光帶：Z=-33~-31，前於藍天
-  const vort = [
-    { cx: -12, cy: 8, R: 14, sgn: 1, colHex: 0x38bdf8 },
-    { cx: 8, cy: 9, R: 8, sgn: -1, colHex: 0xbfe9ff }
-  ];
-  for (const v of vort) {
-    for (let i = 0; i < 6200 && idx < TOTAL; i++) {
-      const rr = Math.pow(Math.random(), 0.6) * v.R + 0.9;
-      const th = rr * (v.sgn > 0 ? 0.55 : 0.85) * v.sgn + Math.random() * 0.2;
-      const x = v.cx + Math.cos(th) * rr;
-      const y = v.cy + Math.sin(th) * rr * 0.72;
-      const tx = -Math.sin(th) * v.sgn;
-      const ty = Math.cos(th) * v.sgn * 0.72;
-      const c = mix(v.colHex, pick([0x1d4ed8, 0x5fd0d8, 0xffffff]), Math.random() * 0.5);
-      add(x, y, rand(-33, -31), rand(1.2, 2.6), rand(0.42, 0.82), Math.atan2(ty, tx), c, dark(c, 0.42), 0);
+  // —— 天空主筆觸（深藍→群青→乳白→亮黃，依流線連續漸變）——
+  const SKY_N = 52000;
+  for (let i = 0; i < SKY_N; i++) {
+    const x = rr(-60, 60), y = rr(-5, 36);
+    const [fx, fy, pd] = skyFlow(x, y);
+    const r = Math.atan2(fy, fx);
+    const flow = clamp01(1 - pd / 10);
+    const vortex = clamp01(Math.exp(-Math.hypot(x + 6, y - 8) ** 2 / 200) + Math.exp(-Math.hypot(x - 12, y - 5) ** 2 / 128));
+    let c = mix(BLUE_DEEP, BLUE_MID, clamp01((y + 5) / 45 * 0.65 + vortex * 0.55));
+    c = mix(c, BLUE_LIGHT, vortex * 0.45);
+    c = mix(c, WHITE, flow * 0.8);
+    if (flow > 0.5) c = mix(c, YELLOW, (flow - 0.5) * 1.55);
+    const sx = rr(2.8, 5.5) * (0.75 + flow * 0.55);
+    const sy = rr(0.65, 1.05);
+    add(x, y, rr(-37, -31), r, sx, sy, c, mix(c, WHITE, 0.2), 0);
+  }
+
+  // —— 背景微星（暗淡、細短）——
+  for (let i = 0; i < 900; i++) {
+    const x = rr(-58, 58), y = rr(-4, 36);
+    const [fx, fy] = skyFlow(x, y);
+    add(x, y, -36, Math.atan2(fy, fx), rr(1.4, 2.4), rr(0.3, 0.5), mix(BLUE_LIGHT, WHITE, rand() * 0.5), WHITE, 2);
+  }
+
+  // —— 10 顆發光星辰：亮核 + 2~3 圈緊密圓弧光暈 ——
+  const STARS = [[-38, 24], [-24, 14], [-8, 28], [2, 17], [14, 26], [24, 10], [40, 8], [-34, 6], [-4, 10], [20, 32]];
+  for (const [sx, sy] of STARS) {
+    const size = rr(0.8, 1.5);
+    for (let j = 0; j < 40; j++) {
+      const a = rand() * TAU, d = rand() * size * 0.7;
+      const c = mix(WHITE, YELLOW, rand() * 0.4);
+      add(sx + Math.cos(a) * d, sy + Math.sin(a) * d, -29, a + Math.PI / 2, rr(1.5, 3), rr(0.4, 0.65), c, WHITE, 2);
     }
-  }
-  for (let i = 0; i < 12000 && idx < TOTAL; i++) {
-    const x = rand(-36, 36);
-    const y = 0.6 + Math.sin(x * 0.11) * 1.35 + rand(-0.8, 0.8);
-    const c = Math.random() < 0.5 ? col(pick([0xffd75a, 0xfff3b0, 0xffc23d]))
-                                   : col(pick([0xbfe9ff, 0xd8fbff, 0x7ee8e0]));
-    add(x, y, rand(-33, -31), rand(1.7, 3.4), rand(0.42, 0.72),
-        Math.atan2(Math.cos(x * 0.11) * 1.35 * 0.11, 1) + rand(-0.18, 0.18), c, dark(c, 0.45), 0);
-  }
-
-  // 3) 新月與星辰：Z=-29~-27，最前
-  const mc = new THREE.Vector3(32, 22, -28);
-  for (let i = 0; i < 3800 && idx < TOTAL; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const R = rand(0.3, 4.5);
-    const lx = Math.cos(a) * R;
-    const ly = Math.sin(a) * R;
-    if (lx > 2.8 && Math.random() < 0.6) continue;
-    const lit = lx < 1.2;
-    const c = lit ? col(pick([0xffb347, 0xff8f2e, 0xffd75a, 0xfff3b0]))
-                  : col(pick([0x3a2410, 0x2a1a0e]));
-    add(mc.x + lx, mc.y + ly, mc.z + rand(-1, 1), rand(0.9, 1.7), rand(0.68, 1.05),
-        a + Math.PI / 2 + rand(-0.25, 0.25), c, dark(c, 0.5), 1);
-  }
-  for (const R of [6.2, 7.5, 9.0]) {
-    const n = Math.floor(2600 / 3);
-    for (let i = 0; i < n && idx < TOTAL; i++) {
-      const a = (i / n) * Math.PI * 2 + rand(-0.05, 0.05);
-      const rr = R + rand(-0.35, 0.35);
-      const c = mix(col(0xfff3b0), col(0xbfe9ff), (R - 6.2) / 2.8 * 0.6);
-      add(mc.x + Math.cos(a) * rr, mc.y + Math.sin(a) * rr, mc.z + rand(-1, 1),
-          rand(1.0, 1.7), rand(0.32, 0.5), a + Math.PI / 2, c, dark(c, 0.55), 1);
-    }
-  }
-
-  const starDefs = [
-    [-24, 18, 3.2], [-8, 21, 2.4], [4, 22, 2.1], [24, 9, 2.4],
-    [-22, 5, 2.2], [-10, 4, 2.5], [0, 14, 3.0], [10, 7, 2.3],
-    [26, 19, 2.1], [2, 2.5, 4.2]
-  ];
-  for (const [sx, sy, size] of starDefs) {
-    const sc = new THREE.Vector3(sx, sy, -28);
-    for (let r = 0; r < 3 && idx < TOTAL; r++) {
-      const n = Math.floor(110 + size * 32 - r * 14);
-      const rr = r === 0 ? rand(0.2, 0.5) : (1.0 + r * 0.85 + rand(-0.25, 0.25)) * 0.62;
-      for (let i = 0; i < n && idx < TOTAL; i++) {
-        const a = (i / Math.max(n, 1)) * Math.PI * 2 + rand(-0.06, 0.06);
-        const c = r === 0 ? col(pick([0xffffff, 0xfff7c8])) : mix(col(0xffe98a), col(0xbfe9ff), r / 3);
-        add(sc.x + Math.cos(a) * rr, sc.y + Math.sin(a) * rr, sc.z + rand(-1, 1),
-            rand(0.7, 1.35 + size * 0.16), rand(0.32, 0.52), a + Math.PI / 2, c, dark(c, 0.5), 1);
+    for (let ring = 1; ring <= 3; ring++) {
+      const rad = size * 0.9 + ring * 1.1;
+      const count = 24 + ring * 12;
+      for (let j = 0; j < count; j++) {
+        const a = (j / count) * TAU + rand() * 0.12;
+        const c = mix(YELLOW, WHITE, rand() * 0.45);
+        add(sx + Math.cos(a) * rad, sy + Math.sin(a) * rad, -28.6, a + Math.PI / 2, rr(1.5, 2.7), rr(0.32, 0.5), c, WHITE, 2);
       }
     }
-    for (let i = 0; i < 60 && idx < TOTAL; i++) {
-      add(sc.x + rand(-0.8, 0.8), sc.y + rand(-0.8, 0.8), sc.z,
-          rand(1.1, 1.8 + size * 0.22), rand(0.8, 1.3), Math.random() * Math.PI,
-          col(0xfff7c8), col(0xffb347), 1);
+  }
+
+  // —— 右上金橘 C 字型新月（開口朝左）＋緊密同心弧光暈 ——
+  {
+    const mx = 32, my = 22, R = 4.5;
+    for (let j = 0; j < 90; j++) {                       // 月體（右側弧）
+      const a = rr(-1.9, 1.9);
+      const rad = R + rr(-0.5, 0.5);
+      add(mx + Math.cos(a) * rad, my + Math.sin(a) * rad, -28, a + Math.PI / 2, rr(2.2, 4.2), rr(0.6, 0.95), mix(ORANGE, GOLD, rand()), YELLOW, 1);
+    }
+    for (let j = 0; j < 40; j++) {                       // 橙核
+      const a = rr(-1.4, 1.4), rad = rr(1.1, 3.1);
+      add(mx + Math.cos(a) * rad, my + Math.sin(a) * rad, -27.8, a + Math.PI / 2, rr(1.8, 3.4), rr(0.55, 0.85), mix(ORANGE, YELLOW, rand() * 0.6), ORANGE, 1);
+    }
+    for (let ring = 1; ring <= 4; ring++) {              // 光暈（不可留黑縫）
+      const rad = R + 0.8 + ring * 1.15;
+      const count = 46 + ring * 12;
+      for (let j = 0; j < count; j++) {
+        const a = (j / count) * TAU;
+        const c = mix(YELLOW, WHITE, rand() * 0.4);
+        add(mx + Math.cos(a) * rad + rr(-0.3, 0.3), my + Math.sin(a) * rad + rr(-0.3, 0.3), -28.2, a + Math.PI / 2, rr(2.0, 3.6), rr(0.35, 0.58), c, WHITE, 1);
+      }
     }
   }
 
-  // 4) 左前景絲柏樹：圓柱深度，Z=5±4
-  const treeX = -28;
-  const flames = [{ ox: -2.2, w: 1.5 }, { ox: 0.0, w: 1.85 }, { ox: 2.2, w: 1.35 }];
-  for (const f of flames) {
-    for (let i = 0; i < 4800 && idx < TOTAL; i++) {
-      const y = rand(-10, 24);
-      const t = (y + 10) / 34;
-      const sway = Math.sin(y * 0.24 + f.ox) * 1.8 + Math.sin(y * 0.63 + 1.3) * 0.55 - t * 1.7;
-      const x = treeX + f.ox + sway + rand(-1, 1) * f.w * (1.4 - t * 0.85);
-      const ang = Math.random() * Math.PI * 2;
-      const rad = rand(0, 1) * rand(3.5, 5.0);
-      const z = 5 + Math.cos(ang) * rad;
-      const dx = Math.cos(y * 0.24 + f.ox) * 1.8 * 0.24 + Math.cos(y * 0.63 + 1.3) * 0.55 * 0.63 - 1.7 / 34;
-      const c = mix(pick([0x0a1810, 0x0d241c, 0x071a12]), pick([0x4a2418, 0x6b3a22, 0x5c2a14]), Math.random() * 0.5);
-      add(x, y, z, rand(0.7, 1.25), rand(2.4, 4.8) * (1.3 - t * 0.55), Math.atan2(1, dx), c, dark(c, 0.32), 3);
+  // —— 左前景火焰狀絲柏樹（X=-26，Z=5，頂端尖銳直衝）——
+  {
+    const baseX = -26, baseY = -4, topY = 38;
+    const pal = [CYP_DARK, CYP_OLIVE, RUST];
+    for (let j = 0; j < 2600; j++) {
+      const t = Math.pow(rand(), 0.85);
+      const y = baseY + t * (topY - baseY);
+      const wiggle = Math.sin(t * 6.3) * 1.3 + Math.sin(t * 12.7) * 0.5;
+      const width = lerp(4.6, 0.45, Math.pow(t, 1.5));
+      const x = baseX + wiggle + rr(-width * 0.45, width * 0.45);
+      const r = Math.atan2(1, Math.cos(t * 6.3) * 0.11);
+      const c = pal[Math.floor(rand() * 3)];
+      add(x, y, 5 + rr(-0.4, 0.4), r, rr(2.6, 5.4), rr(0.5, 0.95), c, RUST, 3.5);
     }
   }
 
-  // 5) 直立山脈：Z=-22~-16，X=-55~55，Y=-28~-8
-  const hillLayers = [
-    { z: -22, y: -22, amp: 6.5, f: 0.028, cols: [0x241b54, 0x1b164a, 0x123c52], edge: 0x9fd8c8 },
-    { z: -16, y: -21, amp: 5.5, f: 0.04, cols: [0x123c52, 0x155e54, 0x0d2747], edge: 0xbfe9ff }
-  ];
-  for (const L of hillLayers) {
-    for (let i = 0; i < 14000 && idx < TOTAL; i++) {
-      const x = rand(-55, 55);
-      const y = L.y + Math.sin(x * L.f + L.z) * L.amp + rand(-0.6, 0.6);
-      const dy = Math.cos(x * L.f + L.z) * L.amp * L.f;
-      const c = mix(pick(L.cols), pick([0x155e54, 0x2a1e4a]), Math.random() * 0.5);
-      add(x, y, rand(L.z - 2, L.z + 2), rand(5.5, 9.5), rand(2.4, 4.2), Math.atan2(dy, 1), c, dark(c, 0.36), 2);
-    }
-    for (let x = -54; x < 54 && idx < TOTAL; x += 0.9) {
-      const y = L.y + Math.sin(x * L.f + L.z) * L.amp + 0.8;
-      const c = col(L.edge);
-      add(x, y, rand(L.z - 1, L.z + 1), rand(2.2, 3.6), rand(0.32, 0.5),
-          Math.atan2(Math.cos(x * L.f + L.z) * L.amp * L.f, 1), c, dark(c, 0.45), 2);
+  // —— 兩層起伏山脈（直立筆觸 + 天藍/淡黃稜線高光）——
+  function ridgeStrokes(z, ridgeFn, colBase, colHi, xStep, yStep) {
+    for (let x = -58; x <= 58; x += xStep) {
+      const ridge = ridgeFn(x);
+      const slope = (ridgeFn(x + 2) - ridgeFn(x - 2)) / 4;
+      add(x, ridge, z, Math.atan2(slope, 1), rr(3.4, 5.2), rr(0.5, 0.75), colHi, WHITE, 4);
+      for (let y = ridge - 2; y > -29; y -= yStep) {
+        const depth = clamp01((ridge - y) / 22);
+        const c = mix(colBase, colHi, (1 - depth) * 0.25 + rand() * 0.12);
+        add(x + rr(-0.5, 0.5), y, z + rr(-0.6, 0.6), Math.PI / 2 + rr(-0.12, 0.12), rr(2.6, 4.6), rr(0.5, 0.8), c, mix(c, WHITE, 0.12), 4);
+      }
     }
   }
+  ridgeStrokes(-18, x => -13 + Math.sin(x * 0.085 + 1.2) * 2.6 + Math.sin(x * 0.21 + 0.5) * 1.3, MTN_A, RIDGE_A, 1.5, 2.6);
+  ridgeStrokes(-12.5, x => -9.5 + Math.sin(x * 0.07 + 2.0) * 2.4 + Math.sin(x * 0.17) * 1.5, MTN_B, RIDGE_B, 1.35, 2.3);
 
-  // 6) 直立小鎮 + 教堂尖塔：Z=-14，Y=-24~-14，尖塔達 Y=-2
-  const towerX = 12, towerZ = -14;
-  for (let i = 0; i < 2400 && idx < TOTAL; i++) {
-    const t = Math.random();
-    const ty = -22 + t * 20;
-    const w = 1.4 - t * 1.1;
-    const c = t > 0.85 ? col(pick([0xffd75a, 0xfff3b0]))
-                      : mix(col(0x3a4a6e), col(0x7fb4d8), Math.random() * 0.5);
-    add(towerX + rand(-w, w) * 0.5, ty, towerZ + rand(-0.5, 0.5),
-        rand(0.45, 0.75), rand(1.1, 2.0), rand(-0.05, 0.05), c, dark(c, 0.4), 2);
-  }
-  for (let i = 0; i < 15 && idx < TOTAL; i++) {
-    const hx = rand(-16, 9);
-    const hy = rand(-24, -16);
-    const hz = -14 + rand(-0.8, 0.8);
-    const w = rand(1.8, 3.0);
-    const roof = col(pick([0x7fb4d8, 0x5f9fce, 0x9fc8e0]));
-    add(hx, hy + w * 0.5, hz, w * 1.3, 0.45, rand(-0.06, 0.06), roof, dark(roof, 0.4), 2);
-    const wall = col(pick([0x17142e, 0x1e1739]));
-    add(hx, hy + w * 0.1, hz, w * 0.9, w * 0.6, rand(-0.05, 0.05), wall, dark(wall, 0.4), 2);
-    const win = col(pick([0xffc23d, 0xff9a3d, 0xffd75a]));
-    add(hx + rand(-0.5, 0.5), hy + w * 0.12, hz + 0.6, 0.34, 0.46, 0, win, col(0x7a3d18), 1);
-  }
-  for (let i = 0; i < 4200 && idx < TOTAL; i++) {
-    const bx = rand(-17, 11);
-    const by = rand(-24.5, -16);
-    const bz = -14 + rand(-1, 1);
-    const c = col(pick([0x0f3d3e, 0x155e54, 0x0b2f36]));
-    add(bx, by, bz, rand(0.9, 1.6), rand(0.65, 1.1), rand(-0.4, 0.4), c, dark(c, 0.34), 2);
+  // —— 山腳下：18 間小屋（藍白屋頂＋暖橘小窗）——
+  const HOUSES = [-48, -41, -34, -27, -21, -16, -11, -6, 9, 14, 19, 24, 29, 35, 40, 45, -44, -13];
+  for (const hx of HOUSES) {
+    const w = rr(3.5, 5), h = rr(3, 5.5), hy = rr(-27, -23);
+    for (let yy = hy; yy < hy + h; yy += 1.5) {
+      for (let xx = hx - w / 2; xx < hx + w / 2; xx += 1.1) {
+        add(xx + rr(-0.2, 0.2), yy, -11.5, Math.PI / 2, rr(1.6, 2.6), rr(0.4, 0.6), HOUSE, HOUSE, 4);
+      }
+    }
+    const roofH = w * 0.55;
+    for (let yy = 0; yy < roofH; yy += 0.9) {
+      const halfW = w / 2 * (1 - yy / roofH);
+      for (let xx = hx - halfW; xx < hx + halfW; xx += 1.0) {
+        add(xx, hy + h + yy, -11.4, (xx < hx ? 0.45 : -0.45) + rr(-0.1, 0.1), rr(1.3, 2.1), rr(0.38, 0.55), ROOF, WHITE, 4);
+      }
+    }
+    add(hx, hy + h * 0.45, -11.3, Math.PI / 2, rr(0.9, 1.3), 0.5, WIN, YELLOW, 4);
+    add(hx + rr(-1.2, 1.2), hy + h * 0.3, -11.3, Math.PI / 2, 0.9, 0.42, WIN, GOLD, 4);
   }
 
-  // 7) 填滿剩餘
-  while (idx < TOTAL) {
-    const x = rand(-55, 55);
-    const y = rand(-27, -18);
-    const z = rand(-22, -16);
-    const c = col(pick([0x0d2747, 0x1b164a, 0x123c52, 0x241b54]));
-    add(x, y, z, rand(4.5, 7.5), rand(2.0, 3.4), Math.atan2(0, 1), c, dark(c, 0.36), 2);
+  // —— 灰藍教堂鐘樓（X=4，尖頂）——
+  {
+    const cx = 4, cyBase = -26.5;
+    for (let yy = cyBase; yy < cyBase + 8; yy += 1.2) {
+      for (let xx = cx - 2.4; xx <= cx + 2.4; xx += 1.0) {
+        add(xx + rr(-0.2, 0.2), yy, -11.2, Math.PI / 2, rr(1.5, 2.3), rr(0.42, 0.6), hex('#5a6b8c'), hex('#8fa3c8'), 4);
+      }
+    }
+    for (let yy = 0; yy < 5.5; yy += 0.9) {
+      const halfW = 2.4 * (1 - yy / 5.5);
+      for (let xx = cx - halfW; xx <= cx + halfW; xx += 1.0) {
+        add(xx, cyBase + 8 + yy, -11.1, Math.PI / 2, rr(1.6, 2.4), rr(0.4, 0.55), hex('#3f4f73'), hex('#93c5fd'), 4);
+      }
+    }
+    add(cx, cyBase + 4.5, -11.0, Math.PI / 2, 1.1, 0.5, WIN, YELLOW, 4);
   }
 
-  geo.attributes.aColorBase.needsUpdate = true;
-  geo.attributes.aColorAlt.needsUpdate = true;
-  geo.attributes.aSeed.needsUpdate = true;
-  geo.attributes.aKind.needsUpdate = true;
-  geo.attributes.aRotation.needsUpdate = true;
-  mesh.instanceMatrix.needsUpdate = true;
+  // —— 深綠圓弧灌木叢 ——
+  for (let i = 0; i < 42; i++) {
+    const bx = rr(-55, 55), by = rr(-28, -23), rad = rr(1.2, 2.6);
+    for (let j = 0; j < 14; j++) {
+      const a = (j / 14) * TAU * 0.85 - Math.PI * 0.925;
+      add(bx + Math.cos(a) * rad, by + Math.sin(a) * rad * 0.6, -11.4, a + Math.PI / 2, rr(1.6, 2.6), rr(0.4, 0.55), rand() < 0.3 ? BUSH_HI : BUSH, BUSH_HI, 4);
+    }
+  }
+
+  return {
+    count: n,
+    positions: pos.subarray(0, n * 3),
+    rotations: rot.subarray(0, n),
+    scales: scl.subarray(0, n * 2),
+    colBase: cA.subarray(0, n * 3),
+    colAlt: cB.subarray(0, n * 3),
+    seeds: seed.subarray(0, n),
+    kinds: kind.subarray(0, n)
+  };
 }
