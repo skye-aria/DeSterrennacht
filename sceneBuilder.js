@@ -23,21 +23,26 @@ export function buildScene() {
   const WHITE = hex('#f1f5f9'), YELLOW = hex('#fde047');
   const ORANGE = hex('#f97316'), RUST = hex('#5c2318'), OCHRE = hex('#6b3a1e');
   const CYP_DARK = hex('#0d1410'), CYP_OLIVE = hex('#243420');
-  const MTN_A = hex('#162955'), MTN_B = hex('#271e52'), MTN_C = hex('#133c46');
-  const RIDGE_A = hex('#60a5fa'), RIDGE_B = hex('#5eead4');
+  const MTN_FAR = hex('#162955'), MTN_MID = hex('#271e52'), MTN_NEAR = hex('#133c46');
+  const HI_FAR = hex('#60a5fa'), HI_MID = hex('#818cf8'), HI_NEAR = hex('#5eead4');
+  const GROUND_A = hex('#12281c'), GROUND_B = hex('#1b1533'), GROUND_HI = hex('#2b5a3c');
   const HOUSE = hex('#3a4a72'), ROOF = hex('#bfdbfe'), WIN = hex('#fb923c');
   const BUSH = hex('#1e3b2a'), BUSH_HI = hex('#2f5a3c');
 
   function add(x, y, z, r, sx, sy, c1, c2, k) {
     if (n >= MAX) return;
     pos[n * 3] = x; pos[n * 3 + 1] = y; pos[n * 3 + 2] = z;
-    rot[n] = r;
-    scl[n * 2] = sx; scl[n * 2 + 1] = sy;
+    rot[n] = r; scl[n * 2] = sx; scl[n * 2 + 1] = sy;
     cA[n * 3] = c1[0]; cA[n * 3 + 1] = c1[1]; cA[n * 3 + 2] = c1[2];
     cB[n * 3] = c2[0]; cB[n * 3 + 1] = c2[1]; cB[n * 3 + 2] = c2[2];
     seed[n] = rand(); kind[n] = k; n++;
   }
 
+  // —— 空間座標：環繞巨幕天空 + 山脈輕微弧度 ——
+  const skyZ = x => -38 + x * x * 0.0045;
+  const arcZ = (base, x, f = 0.0008) => base + x * x * f;
+
+  // —— 統一流場 ——
   const bandY = x => lerp(-8, 22, (55 - x) / 110) + Math.sin(x * 0.09) * 2.4;
   function skyFlow(x, y) {
     const d1 = Math.hypot(x + 6, y - 8) + 0.001;
@@ -55,10 +60,10 @@ export function buildScene() {
   }
   const dVortex = (x, y) => Math.min(Math.hypot(x + 6, y - 8), Math.hypot(x - 12, y - 5));
 
-  // —— 天空主筆觸：多頻雲浪 + 色偏 + 對比雙色 ——
+  // —— 天空主筆觸（環繞巨幕）——
   const SKY_N = 52000;
   for (let i = 0; i < SKY_N; i++) {
-    const x = rr(-85, 85), y = rr(-12, 50);
+    const x = rr(-95, 95), y = rr(-12, 50);
     const [fx, fy, pd] = skyFlow(x, y);
     const r = Math.atan2(fy, fx);
     const wave = Math.sin(x * 0.08 + Math.sin(y * 0.12) * 2.5);
@@ -80,7 +85,7 @@ export function buildScene() {
     let sx, sy;
     if (dVortex(x, y) < 8) { sx = rr(1.4, 2.4); sy = rr(0.4, 0.6); }
     else { sx = rr(2.8, 5.5) * (0.75 + flow * 0.55); sy = rr(0.65, 1.05); }
-    add(x, y, rr(-37, -31), r, sx, sy, c, c2, 0);
+    add(x, y, skyZ(x) + rr(-1.2, 1.2), r, sx, sy, c, c2, 0);
   }
 
   // —— 渦旋長弧筆觸 ——
@@ -92,26 +97,26 @@ export function buildScene() {
       const c = mix(SKY, WHITE, rand() * 0.55);
       let sx = rr(3.5, 6.5), sy = rr(0.5, 0.9);
       if (Math.hypot(x - cx, y - cy) < 8) { sx = rr(1.4, 2.4); sy = rr(0.4, 0.6); }
-      add(x, y, rr(-37, -31), Math.atan2(fy, fx), sx, sy, c, mix(c, TEAL_L, 0.4), 0);
+      add(x, y, skyZ(x) + rr(-1.2, 1.2), Math.atan2(fy, fx), sx, sy, c, mix(c, TEAL_L, 0.4), 0);
     }
   }
 
   // —— 亮黃/青綠點彩 ——
   for (let i = 0; i < 2400; i++) {
-    const x = rr(-80, 80), y = rr(-10, 48);
+    const x = rr(-90, 90), y = rr(-10, 48);
     const [fx, fy] = skyFlow(x, y);
     const c = rand() < 0.55 ? YELLOW : TEAL_L;
-    add(x, y, -35, Math.atan2(fy, fx), rr(1.6, 3.2), rr(0.4, 0.6), c, mix(c, WHITE, 0.3), 2);
+    add(x, y, skyZ(x) + rr(-0.8, 0.8), Math.atan2(fy, fx), rr(1.6, 3.2), rr(0.4, 0.6), c, mix(c, WHITE, 0.3), 2);
   }
 
   // —— 背景微星 ——
   for (let i = 0; i < 800; i++) {
-    const x = rr(-80, 80), y = rr(-10, 48);
+    const x = rr(-90, 90), y = rr(-10, 48);
     const [fx, fy] = skyFlow(x, y);
-    add(x, y, -36, Math.atan2(fy, fx), rr(1.4, 2.4), rr(0.3, 0.5), mix(SKY, WHITE, rand() * 0.5), WHITE, 2);
+    add(x, y, skyZ(x) - 1, Math.atan2(fy, fx), rr(1.4, 2.4), rr(0.3, 0.5), mix(SKY, WHITE, rand() * 0.5), WHITE, 2);
   }
 
-  // —— 光暈統一函式：3 圈、間距 0.85 ——
+  // —— 光暈統一函式 ——
   function glowRings(cx, cy, baseRad, kind2) {
     for (let ring = 1; ring <= 3; ring++) {
       const rad = baseRad + ring * 0.85;
@@ -136,7 +141,7 @@ export function buildScene() {
     glowRings(sx, sy, size * 0.9, 2);
   }
 
-  // —— 右上金橘 C 字型新月（開口朝左）——
+  // —— 右上金橘新月 ——
   {
     const mx = 32, my = 22, R = 4.5;
     for (let j = 0; j < 90; j++) {
@@ -150,7 +155,7 @@ export function buildScene() {
     glowRings(mx, my, R + 0.6, 1);
   }
 
-  // —— 左前景絲柏樹（Y=-28~25）——
+  // —— 左前景絲柏樹（X=-26，Z=5）——
   {
     const baseX = -26, baseY = -28, topY = 25;
     for (let j = 0; j < 3000; j++) {
@@ -167,64 +172,79 @@ export function buildScene() {
     }
   }
 
-  // —— 兩層起伏山脈（深藍紫/暗青綠交錯，山脊反光）——
-  function ridgeStrokes(z, ridgeFn, cols, colHi, xStep, yStep) {
-    for (let x = -82; x <= 82; x += xStep) {
-      const ridge = ridgeFn(x);
-      const slope = (ridgeFn(x + 2) - ridgeFn(x - 2)) / 4;
-      const hi = rand() < 0.5 ? RIDGE_A : RIDGE_B;
-      add(x, ridge, z, Math.atan2(slope, 1), 1.5, 0.3, hi, mix(hi, WHITE, 0.3), 4);
-      const base = cols[Math.floor(rand() * cols.length)];
-      for (let y = ridge - 2; y > -29; y -= yStep) {
+  // —— 三層前後拉開的山巒 ——
+  const LAYERS = [
+    { z: -26, fn: x => -8 + Math.sin(x * 0.11 + 1.3) * 2.2 + Math.sin(x * 0.23 + 0.4) * 1.5 + Math.sin(x * 0.041 + 2.1) * 2.2, base: MTN_FAR, hi: HI_FAR, xStep: 1.6, yStep: 2.7 },
+    { z: -18, fn: x => -11 + Math.sin(x * 0.09 + 2.0) * 2.4 + Math.sin(x * 0.19 + 0.9) * 1.6 + Math.sin(x * 0.033 + 0.3) * 1.9, base: MTN_MID, hi: HI_MID, xStep: 1.5, yStep: 2.4 },
+    { z: -10, fn: x => -14.5 + Math.sin(x * 0.07 + 2.6) * 2.2 + Math.sin(x * 0.17 + 0.2) * 1.4 + Math.sin(x * 0.05 + 1.4) * 2.1, base: MTN_NEAR, hi: HI_NEAR, xStep: 1.4, yStep: 2.1 }
+  ];
+  for (const L of LAYERS) {
+    for (let x = -82; x <= 82; x += L.xStep) {
+      const z = arcZ(L.z, x);
+      const ridge = L.fn(x);
+      const slope = (L.fn(x + 2) - L.fn(x - 2)) / 4;
+      add(x, ridge, z, Math.atan2(slope, 1), 1.5, 0.3, L.hi, mix(L.hi, WHITE, 0.3), 4);
+      for (let y = ridge - 2; y > -29; y -= L.yStep) {
         const depth = clamp01((ridge - y) / 22);
-        const c = mix(base, colHi, (1 - depth) * 0.25 + rand() * 0.12);
-        add(x + rr(-0.5, 0.5), y, z + rr(-0.6, 0.6), Math.PI / 2 + rr(-0.12, 0.12), rr(2.6, 4.6), rr(0.5, 0.8), c, mix(c, INDIGO, 0.35), 4);
+        const c = mix(L.base, L.hi, (1 - depth) * 0.22 + rand() * 0.12);
+        add(x + rr(-0.5, 0.5), y, z + rr(-0.5, 0.5), Math.PI / 2 + rr(-0.12, 0.12), rr(2.6, 4.6), rr(0.5, 0.8), c, mix(c, INDIGO, 0.35), 4);
       }
     }
   }
-  ridgeStrokes(-18, x => -13 + Math.sin(x * 0.085 + 1.2) * 2.6 + Math.sin(x * 0.21 + 0.5) * 1.3, [MTN_A, MTN_B, MTN_C], RIDGE_A, 1.5, 2.6);
-  ridgeStrokes(-12.5, x => -9.5 + Math.sin(x * 0.07 + 2.0) * 2.4 + Math.sin(x * 0.17) * 1.5, [MTN_B, MTN_A, MTN_C], RIDGE_B, 1.35, 2.3);
 
-  // —— 山腳下：18 間小屋 ——
+  // —— 小鎮（Z = -14 ~ -4，前後錯落）——
   const HOUSES = [-48, -41, -34, -27, -21, -16, -11, -6, 9, 14, 19, 24, 29, 35, 40, 45, -44, -13];
   for (const hx of HOUSES) {
-    const w = rr(3.5, 5), h = rr(3, 5.5), hy = rr(-27, -23);
+    const hz = rr(-14, -4);
+    const w = rr(3.5, 5), h = rr(3, 5.5), hy = rr(-17.5, -15.5);
     for (let yy = hy; yy < hy + h; yy += 1.5)
       for (let xx = hx - w / 2; xx < hx + w / 2; xx += 1.1)
-        add(xx + rr(-0.2, 0.2), yy, -11.5, Math.PI / 2, rr(1.6, 2.6), rr(0.4, 0.6), HOUSE, mix(HOUSE, SKY, 0.3), 4);
+        add(xx + rr(-0.2, 0.2), yy, hz, Math.PI / 2, rr(1.6, 2.6), rr(0.4, 0.6), HOUSE, mix(HOUSE, SKY, 0.3), 4);
     const roofH = w * 0.55;
     for (let yy = 0; yy < roofH; yy += 0.9) {
       const halfW = w / 2 * (1 - yy / roofH);
       for (let xx = hx - halfW; xx < hx + halfW; xx += 1.0)
-        add(xx, hy + h + yy, -11.4, (xx < hx ? 0.45 : -0.45) + rr(-0.1, 0.1), 1.6, 0.45, ROOF, mix(ROOF, SKY, 0.3), 4);
+        add(xx, hy + h + yy, hz, (xx < hx ? 0.45 : -0.45) + rr(-0.1, 0.1), 1.6, 0.45, ROOF, mix(ROOF, SKY, 0.3), 4);
     }
-    add(hx, hy + h * 0.45, -11.3, Math.PI / 2, rr(0.9, 1.3), 0.5, WIN, YELLOW, 4);
-    add(hx + rr(-1.2, 1.2), hy + h * 0.3, -11.3, Math.PI / 2, 0.9, 0.42, WIN, ORANGE, 4);
+    add(hx, hy + h * 0.45, hz, Math.PI / 2, rr(0.9, 1.3), 0.5, WIN, YELLOW, 4);
+    add(hx + rr(-1.2, 1.2), hy + h * 0.3, hz, Math.PI / 2, 0.9, 0.42, WIN, ORANGE, 4);
   }
 
-  // —— 灰藍教堂鐘樓（尖頂三角錐）——
+  // —— 灰藍教堂鐘樓（X=4，Z=-9）——
   {
-    const cx = 4, cyBase = -26.5;
+    const cx = 4, cyBase = -17, cz = -9;
     const WALL = hex('#5a6b8c'), WALL_HI = hex('#93c5fd'), ROOF_C = hex('#3f4f73');
     for (let yy = cyBase; yy < cyBase + 8; yy += 1.2)
       for (let xx = cx - 2.4; xx <= cx + 2.4; xx += 1.0)
-        add(xx + rr(-0.2, 0.2), yy, -11.2, Math.PI / 2 + rr(-0.08, 0.08), rr(1.5, 2.3), rr(0.42, 0.6), WALL, mix(WALL, SKY, 0.3), 4);
+        add(xx + rr(-0.2, 0.2), yy, cz, Math.PI / 2 + rr(-0.08, 0.08), rr(1.5, 2.3), rr(0.42, 0.6), WALL, mix(WALL, SKY, 0.3), 4);
     for (let yy = 0; yy < 5.5; yy += 0.9) {
       const halfW = 2.4 * (1 - yy / 5.5), slope = 2.4 / 5.5;
       for (let xx = cx - halfW; xx <= cx + halfW; xx += 1.0)
-        add(xx, cyBase + 8 + yy, -11.1, Math.PI / 2 + (xx < cx ? slope : -slope) * (1 - (yy / 5.5) * 0.5), rr(1.6, 2.4), rr(0.4, 0.55), ROOF_C, mix(ROOF_C, WALL_HI, 0.4), 4);
+        add(xx, cyBase + 8 + yy, cz, Math.PI / 2 + (xx < cx ? slope : -slope) * (1 - (yy / 5.5) * 0.5), rr(1.6, 2.4), rr(0.4, 0.55), ROOF_C, mix(ROOF_C, WALL_HI, 0.4), 4);
     }
-    add(cx, cyBase + 13.9, -11.0, Math.PI / 2, 1.2, 0.4, WHITE, YELLOW, 4);
-    add(cx, cyBase + 4.5, -11.0, Math.PI / 2, 1.1, 0.5, WIN, YELLOW, 4);
+    add(cx, cyBase + 13.9, cz, Math.PI / 2, 1.2, 0.4, WHITE, YELLOW, 4);
+    add(cx, cyBase + 4.5, cz, Math.PI / 2, 1.1, 0.5, WIN, YELLOW, 4);
   }
 
-  // —— 深綠圓弧灌木叢 ——
-  for (let i = 0; i < 42; i++) {
-    const bx = rr(-80, 80), by = rr(-28, -23), rad = rr(1.2, 2.6);
+  // —— 45 叢深綠灌木叢（Z = -14 ~ -4）——
+  for (let i = 0; i < 45; i++) {
+    const bx = rr(-80, 80), by = rr(-18, -15.5), bz = rr(-14, -4), rad = rr(1.2, 2.6);
     for (let j = 0; j < 14; j++) {
       const a = (j / 14) * TAU * 0.85 - Math.PI * 0.925;
       const c = rand() < 0.3 ? BUSH_HI : BUSH;
-      add(bx + Math.cos(a) * rad, by + Math.sin(a) * rad * 0.6, -11.4, a + Math.PI / 2, rr(1.6, 2.6), rr(0.4, 0.55), c, mix(c, TEAL_L, 0.35), 4);
+      add(bx + Math.cos(a) * rad, by + Math.sin(a) * rad * 0.6, bz, a + Math.PI / 2, rr(1.6, 2.6), rr(0.4, 0.55), c, mix(c, TEAL_L, 0.35), 4);
+    }
+  }
+
+  // —— 前景地面底座（Z = 2 ~ 8）——
+  for (let x = -62; x <= 62; x += 1.2) {
+    const z = rr(2, 8);
+    const edge = -17.5 + Math.sin(x * 0.07 + 0.8) * 2.0 + Math.sin(x * 0.16 + 2.2) * 1.2;
+    const slope = (Math.sin((x + 1.5) * 0.07 + 0.8) - Math.sin((x - 1.5) * 0.07 + 0.8)) * 0.667;
+    add(x, edge, z, Math.atan2(slope, 1) * 0.5, 1.8, 0.32, GROUND_HI, mix(GROUND_HI, WHITE, 0.25), 4);
+    for (let y = edge; y > -21; y -= 2.0) {
+      const c = mix(GROUND_A, GROUND_B, rand() * 0.55);
+      add(x + rr(-0.4, 0.4), y, z + rr(-0.6, 0.6), rr(-0.15, 0.15), rr(2.6, 4.4), rr(0.5, 0.85), c, mix(c, GROUND_HI, 0.3), 4);
     }
   }
 
