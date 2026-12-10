@@ -21,7 +21,7 @@ export function buildScene() {
   const DEEP = hex('#0a193a'), COBALT = hex('#1d4ed8'), INDIGO = hex('#24194d');
   const TEAL_D = hex('#176b73'), TEAL_L = hex('#2b9398'), SKY = hex('#4ea8de');
   const WHITE = hex('#f1f5f9'), YELLOW = hex('#fde047');
-  const ORANGE = hex('#f97316'), RUST = hex('#5c2318'), OCHRE = hex('#6b3a1e');
+  const ORANGE = hex('#f97316'), RUST = hex('#4a1912'), OCHRE = hex('#6b321a');
   const CYP_DARK = hex('#0d1410'), CYP_OLIVE = hex('#243420');
   const MTN_FAR = hex('#162955'), MTN_MID = hex('#271e52'), MTN_NEAR = hex('#133c46');
   const HI_FAR = hex('#60a5fa'), HI_MID = hex('#818cf8'), HI_NEAR = hex('#5eead4');
@@ -154,20 +154,31 @@ export function buildScene() {
     glowRings(mx, my, R + 0.6, 1);
   }
 
-  // —— 左前景絲柏樹（X=-26，Z=5）——
+  // —— 左前景絲柏樹：厚實底部 + 4 股火焰分叉 S 型樹冠 ——
   {
-    const baseX = -26, baseY = -28, topY = 25;
-    for (let j = 0; j < 3000; j++) {
-      const t = Math.pow(rand(), 0.85);
-      const y = baseY + t * (topY - baseY);
-      const wiggle = Math.sin(t * 6.3) * 1.3 + Math.sin(t * 12.7) * 0.5;
-      const width = lerp(4.5, 0.3, Math.pow(t, 1.35));
-      const x = baseX + wiggle + rr(-width * 0.45, width * 0.45);
-      const r = Math.PI * 0.5 + Math.sin(t * 6.3) * 0.08 + rr(-0.05, 0.05);
-      const roll = rand();
-      const c = roll < 0.42 ? CYP_DARK : (roll < 0.82 ? CYP_OLIVE : RUST);
-      const c2 = mix(c, roll < 0.5 ? INDIGO : OCHRE, 0.38);
-      add(x, y, 5 + rr(-0.4, 0.4), r, rr(1.5, 2.8), rr(0.45, 0.75), c, c2, 3.5);
+    const baseY = -28;
+    const BRANCHES = [
+      { bx: -26.0, top: 38.0, amp: 4.6, phase: 0.0, bw: 12.0, count: 1900 },   // 主幹：直衝頂端
+      { bx: -33.5, top: 30.0, amp: 5.0, phase: 2.1, bw: 8.0,  count: 800 },    // 左側矮枝
+      { bx: -18.5, top: 33.0, amp: 5.5, phase: 4.0, bw: 7.5,  count: 800 },    // 右側中枝
+      { bx: -30.5, top: 25.5, amp: 4.0, phase: 5.5, bw: 6.5,  count: 650 }     // 左中矮枝
+    ];
+    for (const B of BRANCHES) {
+      for (let j = 0; j < B.count; j++) {
+        const t = Math.pow(rand(), 0.82);
+        const y = baseY + t * (B.top - baseY);
+        const xCurve = Math.sin(t * 5.6 + B.phase) * B.amp * (0.35 + 0.65 * t);
+        const dxdt = B.amp * (0.35 + 0.65 * t) * Math.cos(t * 5.6 + B.phase) * 5.6;
+        const dydt = B.top - baseY;
+        const width = lerp(B.bw, 0.35, Math.pow(t, 1.35));
+        const x = B.bx + xCurve + rr(-width * 0.42, width * 0.42);
+        // 筆觸沿分支 S 型曲線切線方向排列
+        const r = Math.atan2(dydt, dxdt) + rr(-0.06, 0.06);
+        const roll = rand();
+        const c = roll < 0.40 ? CYP_DARK : (roll < 0.70 ? CYP_OLIVE : (roll < 0.88 ? RUST : OCHRE));
+        const c2 = mix(c, roll < 0.5 ? RUST : OCHRE, 0.32);
+        add(x, y, 5 + rr(-0.4, 0.4), r, rr(1.5, 2.8), rr(0.45, 0.8), c, c2, 3.5);
+      }
     }
   }
 
@@ -243,12 +254,11 @@ export function buildScene() {
     let y = -19.5 + Math.sin(x * 0.06 + 0.8) * 2.2 + Math.sin(x * 0.14 + 2.2) * 1.3;
     y += Math.sin(z * 0.35 + x * 0.05) * 0.9;
     const d2 = (x + 26) * (x + 26) + (z - 5) * (z - 5);
-    y += 5.5 * Math.exp(-d2 / 55);                    // 絲柏樹周圍隆起的小山丘
-    y += 1.6 * (1 - clamp01((z + 8) / 24));            // 向小鎮方向略隆起
+    y += 5.5 * Math.exp(-d2 / 55);
+    y += 1.6 * (1 - clamp01((z + 8) / 24));
     return y;
   }
 
-  // —— 11,000 筆斜向交織草叢 ——
   const GROUND_N = 11000;
   for (let i = 0; i < GROUND_N; i++) {
     const x = rr(-75, 75), z = rr(-8, 16);
@@ -269,7 +279,6 @@ export function buildScene() {
     add(x + rr(-0.4, 0.4), y, z + rr(-0.8, 0.8), r, rr(2.2, 4.0), rr(0.5, 0.8), c, c2, 4);
   }
 
-  // —— 坡頂高光草尖 ——
   for (let x = -74; x <= 74; x += 2.2) {
     const z = rr(-8, 16);
     const gy = groundY(x, z);
