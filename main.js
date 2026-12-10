@@ -17,7 +17,7 @@ camera.position.set(0, 2, 48);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 2, -20);
-controls.enablePan = true;                 // 自由上下左右平移
+controls.enablePan = true;
 controls.panSpeed = 1.2;
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
@@ -40,7 +40,7 @@ geo.setAttribute('aScale', new THREE.InstancedBufferAttribute(data.scales, 2));
 const uMouse = { value: new THREE.Vector3(999, 999, -20) };
 const pointer = new THREE.Vector2(999, 999);
 const raycaster = new THREE.Raycaster();
-const hoverPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 20);   // 世界 Z = -20 平面
+const hoverPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 20);
 const hitPoint = new THREE.Vector3();
 
 window.addEventListener('pointermove', e => {
@@ -69,25 +69,46 @@ const mat = new THREE.ShaderMaterial({
     varying vec2 vLocal;
     varying float vFade;
     varying float vGlow;
+    varying float vFlicker;
     void main() {
       vec2 quad = position.xy * 2.0;                 // [-1, 1]
       float cs = cos(aRotation), sn = sin(aRotation);
-      vec2 rot = quad * aScale;                      // 先縮放…
+      vec2 dir = vec2(cs, sn);
+      vec2 perp = vec2(-sn, cs);
+
+      // 星星光暈：柔和呼吸縮放脈動
+      float pulse = 1.0;
+      if (aKind > 1.5 && aKind < 2.5) pulse = 1.0 + 0.07 * sin(uTime * 1.15 + aSeed * 6.2831);
+      // 小鎮橘色窗戶：微弱燭光閃爍
+      float flicker = 0.0;
+      if (aKind > 4.5 && aKind < 5.5) {
+        flicker = 0.5 + 0.5 * sin(uTime * 11.0 + aSeed * 40.0) * sin(uTime * 3.3 + aSeed * 21.0);
+      }
+
+      vec2 rot = quad * (aScale * pulse);            // 先縮放（含脈動）…
       rot = vec2(rot.x * cs - rot.y * sn, rot.x * sn + rot.y * cs); // …再旋轉
       vec4 center = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
       vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
       vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-      // 天空氣流：沿筆觸自身 aRotation 方向前後推進，振幅 1.4
-      float wind = 0.0;
-      if (aKind < 0.5) wind = sin(uTime * 0.9 + aSeed * 6.2831 + center.x * 0.15) * 1.4;
-      if (aKind > 3.0 && aKind < 4.0) wind = sin(uTime * 2.2 + aSeed * 6.2831) * 0.15;
-      vec2 dir = vec2(cos(aRotation), sin(aRotation));
-      vec2 perp = vec2(-dir.y, dir.x);
-      // 滑鼠微風：附近筆觸局部加速旋動（垂直方向擺動）
+
+      // 天空氣流：沿筆觸自身方向推進
+      float alongWind = 0.0;
+      if (aKind < 0.5) alongWind = sin(uTime * 0.9 + aSeed * 6.2831 + center.x * 0.15) * 1.4;
+      if (aKind > 3.0 && aKind < 4.0) alongWind = sin(uTime * 2.2 + aSeed * 6.2831) * 0.15;
+
+      // 草地與絲柏樹：橫向掃過的陣風（tip 加權，perp 方向）
+      float tip = smoothstep(-1.0, 1.0, quad.y);
+      float sweep = sin(uTime * 1.6 - center.x * 0.14);
+      float lateral = 0.0;
+      if (aKind > 5.5 && aKind < 6.5) lateral = sweep * tip * 1.2;   // 草地
+      if (aKind > 3.0 && aKind < 4.0) lateral = sweep * tip * 0.85;  // 絲柏樹
+
+      // 滑鼠微風（附近局部旋動＋高光亮起）
       float d = distance(center.xyz, uMouse);
       float glow = smoothstep(12.0, 0.0, d);
       float flutter = glow * sin(uTime * 9.0 + aSeed * 12.56) * 0.9;
-      vec2 disp = dir * wind + perp * flutter;
+
+      vec2 disp = dir * alongWind + perp * (lateral + flutter);
       vec3 world = center.xyz + camRight * (rot.x + disp.x) + camUp * (rot.y + disp.y);
       vec4 mv = viewMatrix * vec4(world, 1.0);
       gl_Position = projectionMatrix * mv;
@@ -97,6 +118,7 @@ const mat = new THREE.ShaderMaterial({
       vSeed = aSeed;
       vFade = 1.0 - smoothstep(180.0, 320.0, -mv.z);
       vGlow = glow;
+      vFlicker = flicker;
     }
   `,
   fragmentShader: `
@@ -107,6 +129,7 @@ const mat = new THREE.ShaderMaterial({
     varying vec2 vLocal;
     varying float vFade;
     varying float vGlow;
+    varying float vFlicker;
 
     float hash(vec2 p) {
       return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -169,6 +192,7 @@ const mat = new THREE.ShaderMaterial({
       col *= 1.0 + lumJ;
       col += vec3(0.10, 0.10, 0.09) * spec;
       col += vec3(0.14, 0.12, 0.06) * vGlow;        // 微風高光亮起
+      col += vec3(0.16, 0.07, 0.02) * vFlicker;     // 燭光閃爍（窗戶）
       col = clamp(col, 0.0, 1.0);
 
       float alpha = clamp(shape, 0.0, 1.0) * vFade;
@@ -204,7 +228,6 @@ function tick() {
   requestAnimationFrame(tick);
   mat.uniforms.uTime.value = clock.getElapsedTime();
   controls.update();
-  // 每幀用當前視角重算滑鼠 3D 投影（相機平移後仍正確）
   raycaster.setFromCamera(pointer, camera);
   if (raycaster.ray.intersectPlane(hoverPlane, hitPoint)) {
     uMouse.value.copy(hitPoint);

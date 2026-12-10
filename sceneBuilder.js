@@ -115,15 +115,20 @@ export function buildScene() {
     add(x, y, skyZ(x) - 1, Math.atan2(fy, fx), rr(1.4, 2.4), rr(0.3, 0.5), mix(SKY, WHITE, rand() * 0.5), WHITE, 2);
   }
 
-  // —— 光暈統一函式 ——
+  // —— 光暈統一函式：手繪毛邊化（半徑抖動 ±0.65、角度抖動 ±0.28、外圈稀疏＋長短交錯＋向天藍淡出）——
   function glowRings(cx, cy, baseRad, kind2) {
     for (let ring = 1; ring <= 3; ring++) {
-      const rad = baseRad + ring * 0.85;
+      const radBase = baseRad + ring * 0.85;
       const count = 26 + ring * 12;
       for (let j = 0; j < count; j++) {
         const a = (j / count) * TAU + rand() * 0.12;
-        const c = mix(YELLOW, SKY, ((ring - 1) / 2) * 0.7 + rand() * 0.25);
-        add(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, -28.6, a + Math.PI / 2, rr(1.4, 2.2), rr(0.35, 0.5), c, mix(c, SKY, 0.4), kind2);
+        if (ring >= 2 && rand() < 0.35) continue;             // 外圈稀疏過渡
+        const rad = radBase + rr(-0.65, 0.65);                 // 半徑抖動
+        const fade = 1.0 - (ring - 1) * 0.18;                  // 外圈向夜空淡出
+        const c = mix(YELLOW, SKY, clamp01(0.30 + ((ring - 1) / 2) * 0.60 + rand() * 0.25));
+        const cc = [c[0] * fade, c[1] * fade, c[2] * fade];
+        add(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, -28.6,
+            a + Math.PI / 2 + rr(-0.28, 0.28), rr(1.4, 2.2 + ring * 0.8), rr(0.35, 0.5), cc, mix(cc, SKY, 0.4), kind2);
       }
     }
   }
@@ -158,10 +163,10 @@ export function buildScene() {
   {
     const baseY = -28;
     const BRANCHES = [
-      { bx: -26.0, top: 38.0, amp: 4.6, phase: 0.0, bw: 12.0, count: 1900 },   // 主幹：直衝頂端
-      { bx: -33.5, top: 30.0, amp: 5.0, phase: 2.1, bw: 8.0,  count: 800 },    // 左側矮枝
-      { bx: -18.5, top: 33.0, amp: 5.5, phase: 4.0, bw: 7.5,  count: 800 },    // 右側中枝
-      { bx: -30.5, top: 25.5, amp: 4.0, phase: 5.5, bw: 6.5,  count: 650 }     // 左中矮枝
+      { bx: -26.0, top: 38.0, amp: 4.6, phase: 0.0, bw: 12.0, count: 1900 },
+      { bx: -33.5, top: 30.0, amp: 5.0, phase: 2.1, bw: 8.0,  count: 800 },
+      { bx: -18.5, top: 33.0, amp: 5.5, phase: 4.0, bw: 7.5,  count: 800 },
+      { bx: -30.5, top: 25.5, amp: 4.0, phase: 5.5, bw: 6.5,  count: 650 }
     ];
     for (const B of BRANCHES) {
       for (let j = 0; j < B.count; j++) {
@@ -172,7 +177,6 @@ export function buildScene() {
         const dydt = B.top - baseY;
         const width = lerp(B.bw, 0.35, Math.pow(t, 1.35));
         const x = B.bx + xCurve + rr(-width * 0.42, width * 0.42);
-        // 筆觸沿分支 S 型曲線切線方向排列
         const r = Math.atan2(dydt, dxdt) + rr(-0.06, 0.06);
         const roll = rand();
         const c = roll < 0.40 ? CYP_DARK : (roll < 0.70 ? CYP_OLIVE : (roll < 0.88 ? RUST : OCHRE));
@@ -216,8 +220,8 @@ export function buildScene() {
       for (let xx = hx - halfW; xx < hx + halfW; xx += 1.0)
         add(xx, hy + h + yy, hz, (xx < hx ? 0.45 : -0.45) + rr(-0.1, 0.1), 1.6, 0.45, ROOF, mix(ROOF, SKY, 0.3), 4);
     }
-    add(hx, hy + h * 0.45, hz, Math.PI / 2, rr(0.9, 1.3), 0.5, WIN, YELLOW, 4);
-    add(hx + rr(-1.2, 1.2), hy + h * 0.3, hz, Math.PI / 2, 0.9, 0.42, WIN, ORANGE, 4);
+    add(hx, hy + h * 0.45, hz, Math.PI / 2, rr(0.9, 1.3), 0.5, WIN, YELLOW, 5);        // 窗戶 → kind 5（燭光閃爍）
+    add(hx + rr(-1.2, 1.2), hy + h * 0.3, hz, Math.PI / 2, 0.9, 0.42, WIN, ORANGE, 5); // 窗戶 → kind 5
   }
 
   // —— 灰藍教堂鐘樓（X=4，Z=-9）——
@@ -233,7 +237,7 @@ export function buildScene() {
         add(xx, cyBase + 8 + yy, cz, Math.PI / 2 + (xx < cx ? slope : -slope) * (1 - (yy / 5.5) * 0.5), rr(1.6, 2.4), rr(0.4, 0.55), ROOF_C, mix(ROOF_C, WALL_HI, 0.4), 4);
     }
     add(cx, cyBase + 13.9, cz, Math.PI / 2, 1.2, 0.4, WHITE, YELLOW, 4);
-    add(cx, cyBase + 4.5, cz, Math.PI / 2, 1.1, 0.5, WIN, YELLOW, 4);
+    add(cx, cyBase + 4.5, cz, Math.PI / 2, 1.1, 0.5, WIN, YELLOW, 5);                  // 教堂窗 → kind 5
   }
 
   // —— 45 叢深綠灌木叢（Z = -14 ~ -4）——
@@ -276,7 +280,7 @@ export function buildScene() {
     const j = rr(-0.05, 0.05);
     c = [clamp01(c[0] + j), clamp01(c[1] + j), clamp01(c[2] + j)];
     const c2 = hNorm > 0.68 ? mix(c, GR_LIME, 0.45) : mix(c, GR_DEEP, 0.42);
-    add(x + rr(-0.4, 0.4), y, z + rr(-0.8, 0.8), r, rr(2.2, 4.0), rr(0.5, 0.8), c, c2, 4);
+    add(x + rr(-0.4, 0.4), y, z + rr(-0.8, 0.8), r, rr(2.2, 4.0), rr(0.5, 0.8), c, c2, 6);  // 草地 → kind 6
   }
 
   for (let x = -74; x <= 74; x += 2.2) {
@@ -284,7 +288,7 @@ export function buildScene() {
     const gy = groundY(x, z);
     const slope = (groundY(x + 2, z) - groundY(x - 2, z)) / 4;
     const c = rand() < 0.5 ? GR_LIME : GR_OCHRE;
-    add(x, gy + 0.15, z, Math.atan2(slope, 1) + rr(-0.1, 0.1), 1.6, 0.3, c, mix(c, WHITE, 0.25), 4);
+    add(x, gy + 0.15, z, Math.atan2(slope, 1) + rr(-0.1, 0.1), 1.6, 0.3, c, mix(c, WHITE, 0.25), 6);  // 坡頂草尖 → kind 6
   }
 
   return {
