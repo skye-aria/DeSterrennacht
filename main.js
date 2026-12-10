@@ -12,19 +12,19 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1d45);
 
-const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 200);
-camera.position.set(0, 2, 48);
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 400);
+camera.position.set(0, 2.5, 40);
 
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 2, -20);
+controls.target.set(0, 2, -10);
 controls.enablePan = true;
 controls.panSpeed = 1.2;
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
-controls.minPolarAngle = Math.PI * 0.25;
-controls.maxPolarAngle = Math.PI * 0.6;
+controls.minPolarAngle = Math.PI * 0.12;
+controls.maxPolarAngle = Math.PI * 0.85;
 
-// —— 筆觸資料（含 data.count 與 data.scales）——
+// —— 筆觸資料 ——
 const data = buildScene();
 const count = data.count;
 
@@ -35,6 +35,11 @@ geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(data.seeds, 1));
 geo.setAttribute('aKind', new THREE.InstancedBufferAttribute(data.kinds, 1));
 geo.setAttribute('aRotation', new THREE.InstancedBufferAttribute(data.rotations, 1));
 geo.setAttribute('aScale', new THREE.InstancedBufferAttribute(data.scales, 2));
+
+// —— 鍵盤 WASD + Q/E ——
+const keys = {};
+window.addEventListener('keydown', e => { keys[e.code] = true; });
+window.addEventListener('keyup', e => { keys[e.code] = false; });
 
 // —— 滑鼠 3D 微風互動狀態 ——
 const uMouse = { value: new THREE.Vector3(999, 999, -20) };
@@ -48,6 +53,19 @@ window.addEventListener('pointermove', e => {
   pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 });
+
+// —— 安全探索區（空氣牆）——
+const SAFE_MIN = new THREE.Vector3(-32, -6, -12);
+const SAFE_MAX = new THREE.Vector3(32, 28, 42);
+const clampedV = new THREE.Vector3();
+function applySafe(v) {
+  clampedV.set(
+    Math.max(SAFE_MIN.x, Math.min(SAFE_MAX.x, v.x)),
+    Math.max(SAFE_MIN.y, Math.min(SAFE_MAX.y, v.y)),
+    Math.max(SAFE_MIN.z, Math.min(SAFE_MAX.z, v.z))
+  );
+  v.lerp(clampedV, 0.18);
+}
 
 const mat = new THREE.ShaderMaterial({
   uniforms: { uTime: { value: 0 }, uMouse: uMouse },
@@ -67,11 +85,12 @@ const mat = new THREE.ShaderMaterial({
     varying vec3 vColorAlt;
     varying float vSeed;
     varying vec2 vLocal;
-    varying float vFade;
     varying float vGlow;
     varying float vFlicker;
+    varying float vDist;
+    varying float vKind;
     void main() {
-      vec2 quad = position.xy * 2.0;                 // [-1, 1]
+      vec2 quad = position.xy * 2.0;
       float cs = cos(aRotation), sn = sin(aRotation);
       vec2 dir = vec2(cs, sn);
       vec2 perp = vec2(-sn, cs);
@@ -85,25 +104,25 @@ const mat = new THREE.ShaderMaterial({
         flicker = 0.5 + 0.5 * sin(uTime * 11.0 + aSeed * 40.0) * sin(uTime * 3.3 + aSeed * 21.0);
       }
 
-      vec2 rot = quad * (aScale * pulse);            // 先縮放（含脈動）…
-      rot = vec2(rot.x * cs - rot.y * sn, rot.x * sn + rot.y * cs); // …再旋轉
+      vec2 rot = quad * (aScale * pulse);
+      rot = vec2(rot.x * cs - rot.y * sn, rot.x * sn + rot.y * cs);
       vec4 center = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
       vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
       vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
 
-      // 天空氣流：沿筆觸自身方向推進
+      // 天空氣流
       float alongWind = 0.0;
       if (aKind < 0.5) alongWind = sin(uTime * 0.9 + aSeed * 6.2831 + center.x * 0.15) * 1.4;
       if (aKind > 3.0 && aKind < 4.0) alongWind = sin(uTime * 2.2 + aSeed * 6.2831) * 0.15;
 
-      // 草地與絲柏樹：橫向掃過的陣風（tip 加權，perp 方向）
+      // 草地與絲柏樹：橫向掃過的陣風
       float tip = smoothstep(-1.0, 1.0, quad.y);
       float sweep = sin(uTime * 1.6 - center.x * 0.14);
       float lateral = 0.0;
-      if (aKind > 5.5 && aKind < 6.5) lateral = sweep * tip * 1.2;   // 草地
-      if (aKind > 3.0 && aKind < 4.0) lateral = sweep * tip * 0.85;  // 絲柏樹
+      if (aKind > 5.5 && aKind < 6.5) lateral = sweep * tip * 1.2;
+      if (aKind > 3.0 && aKind < 4.0) lateral = sweep * tip * 0.85;
 
-      // 滑鼠微風（附近局部旋動＋高光亮起）
+      // 滑鼠微風
       float d = distance(center.xyz, uMouse);
       float glow = smoothstep(12.0, 0.0, d);
       float flutter = glow * sin(uTime * 9.0 + aSeed * 12.56) * 0.9;
@@ -116,9 +135,10 @@ const mat = new THREE.ShaderMaterial({
       vColor = aColorBase;
       vColorAlt = aColorAlt;
       vSeed = aSeed;
-      vFade = 1.0 - smoothstep(180.0, 320.0, -mv.z);
       vGlow = glow;
       vFlicker = flicker;
+      vDist = -mv.z;
+      vKind = aKind;
     }
   `,
   fragmentShader: `
@@ -127,9 +147,10 @@ const mat = new THREE.ShaderMaterial({
     varying vec3 vColorAlt;
     varying float vSeed;
     varying vec2 vLocal;
-    varying float vFade;
     varying float vGlow;
     varying float vFlicker;
+    varying float vDist;
+    varying float vKind;
 
     float hash(vec2 p) {
       return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -191,11 +212,16 @@ const mat = new THREE.ShaderMaterial({
       col *= 0.85 + 0.30 * grain;
       col *= 1.0 + lumJ;
       col += vec3(0.10, 0.10, 0.09) * spec;
-      col += vec3(0.14, 0.12, 0.06) * vGlow;        // 微風高光亮起
-      col += vec3(0.16, 0.07, 0.02) * vFlicker;     // 燭光閃爍（窗戶）
+      col += vec3(0.14, 0.12, 0.06) * vGlow;
+      col += vec3(0.16, 0.07, 0.02) * vFlicker;
+
+      // 遠景大氣霧（只作用於非天空筆觸：山脈/建築/灌木/草坡/樹）
+      float skyMask = (vKind < 0.5 || (vKind >= 1.0 && vKind <= 2.5)) ? 1.0 : 0.0;
+      float fog = smoothstep(70.0, 150.0, vDist) * (1.0 - skyMask);
+      col = mix(col, vec3(0.043, 0.114, 0.27), fog);
       col = clamp(col, 0.0, 1.0);
 
-      float alpha = clamp(shape, 0.0, 1.0) * vFade;
+      float alpha = clamp(shape, 0.0, 1.0) * (1.0 - fog * 0.55);
       gl_FragColor = vec4(col, alpha);
     }
   `
@@ -222,12 +248,42 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+// —— 飛行漫遊速度向量 ——
+const vel = new THREE.Vector3();
+const fwd = new THREE.Vector3();
+const right = new THREE.Vector3();
+const move = new THREE.Vector3();
+const IDLE = new THREE.Vector3();
+const SPEED = 16;
+
 let frames = 0, last = performance.now();
 const clock = new THREE.Clock();
 function tick() {
   requestAnimationFrame(tick);
-  mat.uniforms.uTime.value = clock.getElapsedTime();
+  const dt = Math.min(clock.getDelta(), 0.05);
+  mat.uniforms.uTime.value = clock.elapsedTime;
+
+  // —— WASD + Q/E ——
+  camera.getWorldDirection(fwd);
+  right.crossVectors(fwd, camera.up).normalize();
+  move.set(0, 0, 0);
+  if (keys['KeyW']) move.add(fwd);
+  if (keys['KeyS']) move.sub(fwd);
+  if (keys['KeyD']) move.add(right);
+  if (keys['KeyA']) move.sub(right);
+  if (keys['KeyE']) move.y += 1;
+  if (keys['KeyQ']) move.y -= 1;
+  const targetVel = move.lengthSq() > 0 ? move.normalize().multiplyScalar(SPEED) : IDLE;
+  vel.lerp(targetVel, 1 - Math.pow(0.002, dt));
+  camera.position.addScaledVector(vel, dt);
+  controls.target.addScaledVector(vel, dt);
+
   controls.update();
+
+  // —— 空氣牆 ——
+  applySafe(camera.position);
+  applySafe(controls.target);
+
   raycaster.setFromCamera(pointer, camera);
   if (raycaster.ray.intersectPlane(hoverPlane, hitPoint)) {
     uMouse.value.copy(hitPoint);
@@ -241,7 +297,7 @@ function updateHud() {
   const now = performance.now();
   const fps = Math.round(frames * 1000 / (now - last));
   frames = 0; last = now;
-  if (hud) hud.textContent = `FPS ${fps} · 筆觸 ${count.toLocaleString()}`;
+  if (hud) hud.textContent = `FPS ${fps} · 筆觸 ${count.toLocaleString()} · WASD 漫遊 / Q,E 升降`;
 }
 setInterval(updateHud, 500);
-if (hud) hud.textContent = `FPS -- · 筆觸 ${count.toLocaleString()}`;
+if (hud) hud.textContent = `FPS -- · 筆觸 ${count.toLocaleString()} · WASD 漫遊 / Q,E 升降`;
