@@ -1,7 +1,7 @@
 // sceneBuilder.js — 筆觸資料生成器（純數學，不依賴 three）
 // 回傳：{ count, positions, rotations, scales, colBase, colAlt, seeds, kinds }
 export function buildScene() {
-  const MAX = 115000;
+  const MAX = 130000;
   const pos = new Float32Array(MAX * 3), rot = new Float32Array(MAX);
   const scl = new Float32Array(MAX * 2);
   const cA = new Float32Array(MAX * 3), cB = new Float32Array(MAX * 3);
@@ -14,6 +14,8 @@ export function buildScene() {
   const rr = (a, b) => a + rand() * (b - a);
   const lerp = (a, b, t) => a + (b - a) * t;
   const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const smoothstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
   const hex = h => { const v = parseInt(h.slice(1), 16); return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; };
   const mix = (c1, c2, t) => [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)];
 
@@ -37,115 +39,134 @@ export function buildScene() {
     seed[n] = rand(); kind[n] = k; n++;
   }
 
-  // —— 空間座標 ——
-  const skyZ = x => -38 + x * x * 0.0045;
-  const arcZ = (base, x, f = 0.0008) => base + x * x * f;
+  // —— 統一球面座標映射（R = 72，theta 正前方=0，phi 為仰角）——
+  const SKY_R = 72;
+  const PHI_MAX = Math.PI * 0.49;
 
-  // —— 統一流場（前方扇形）——
+  // —— 前方構圖：2D 流場（渦旋 + 斜貫光帶）——
   const bandY = x => lerp(-8, 22, (55 - x) / 110) + Math.sin(x * 0.09) * 2.4;
-  function skyFlow(x, y) {
-    const d1 = Math.hypot(x + 6, y - 8) + 0.001;
+  function frontFlow(u, v) {
+    const d1 = Math.hypot(u + 6, v - 8) + 0.001;
     const w1 = Math.exp(-(d1 * d1) / 120) * 1.6;
-    const f1x = (y - 8) / d1 * w1, f1y = -(x + 6) / d1 * w1;
-    const d2 = Math.hypot(x - 12, y - 5) + 0.001;
+    const f1x = (v - 8) / d1 * w1, f1y = -(u + 6) / d1 * w1;
+    const d2 = Math.hypot(u - 12, v - 5) + 0.001;
     const w2 = Math.exp(-(d2 * d2) / 75) * 1.6;
-    const f2x = -(y - 5) / d2 * w2, f2y = (x - 12) / d2 * w2;
-    const pd = Math.abs(y - bandY(x));
+    const f2x = -(v - 5) / d2 * w2, f2y = (u - 12) / d2 * w2;
+    const pd = Math.abs(v - bandY(u));
     const wB = Math.exp(-(pd * pd) / 24);
     let fx = f1x + f2x - wB - 0.12;
     let fy = f1y + f2y + 0.273 * wB + 0.06;
     const m = Math.hypot(fx, fy) + 0.0001;
     return [fx / m, fy / m, pd];
   }
-  const dVortex = (x, y) => Math.min(Math.hypot(x + 6, y - 8), Math.hypot(x - 12, y - 5));
-
-  // —— 前方扇形天空主筆觸（保留藝術品質感）——
-  const SKY_N = 38000;
-  for (let i = 0; i < SKY_N; i++) {
-    const x = rr(-95, 95), y = rr(-12, 50);
-    const [fx, fy, pd] = skyFlow(x, y);
-    const r = Math.atan2(fy, fx);
-    const wave = Math.sin(x * 0.08 + Math.sin(y * 0.12) * 2.5);
-    const vortex = clamp01(Math.exp(-(Math.hypot(x + 6, y - 8) ** 2) / 140) + Math.exp(-(Math.hypot(x - 12, y - 5) ** 2) / 110));
-    const flow = clamp01(1 - pd / 10);
-    const band = (wave * 0.5 + 0.5) * 0.62 + clamp01((y + 12) / 62) * 0.38;
+  // —— 背面流場：連綿波浪雲海 ——
+  function backFlow(theta, phi) {
+    const w = Math.sin(theta * 3.0 + phi * 2.2);
+    const fx = Math.cos(phi * 2.3 - theta * 2.1) * 0.72 + w * 0.28;
+    const fy = Math.sin(phi * 1.7 + theta * 3.1) * 0.72;
+    const m = Math.hypot(fx, fy) + 0.0001;
+    return [fx / m, fy / m];
+  }
+  // —— 顏色函式 ——
+  function frontColor(u, v) {
+    const wave = Math.sin(u * 0.08 + Math.sin(v * 0.12) * 2.5);
+    const band = (wave * 0.5 + 0.5) * 0.62 + clamp01((v + 12) / 62) * 0.38;
     let c;
     if (band < 0.24) c = mix(DEEP, INDIGO, band / 0.24);
     else if (band < 0.46) c = mix(INDIGO, COBALT, (band - 0.24) / 0.22);
     else if (band < 0.62) c = mix(COBALT, TEAL_D, (band - 0.46) / 0.16);
     else if (band < 0.8) c = mix(TEAL_L, SKY, (band - 0.62) / 0.18);
     else c = mix(SKY, WHITE, (band - 0.8) / 0.2);
-    c = mix(c, TEAL_L, vortex * 0.35);
-    c = mix(c, WHITE, flow * 0.7);
-    if (flow > 0.5) c = mix(c, YELLOW, (flow - 0.5) * 1.5);
-    const j = rr(-0.09, 0.09);
-    c = [clamp01(c[0] + j), clamp01(c[1] + j * 0.8), clamp01(c[2] + j * 0.6)];
-    const c2 = band > 0.46 ? mix(c, WHITE, 0.4) : mix(c, TEAL_L, 0.45);
-    let sx, sy;
-    if (dVortex(x, y) < 8) { sx = rr(1.4, 2.4); sy = rr(0.4, 0.6); }
-    else { sx = rr(2.8, 5.5) * (0.75 + flow * 0.55); sy = rr(0.65, 1.05); }
-    add(x, y, skyZ(x) + rr(-1.2, 1.2), r, sx, sy, c, c2, 0);
+    return [c, band];
   }
-
-  // —— 渦旋長弧筆觸 ——
-  for (const [cx, cy, R] of [[-6, 8, 7], [12, 5, 5]]) {
-    for (let i = 0; i < 2400; i++) {
-      const a = rand() * TAU, rad = rr(R * 0.4, R * 2.6);
-      const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad;
-      const [fx, fy] = skyFlow(x, y);
-      const c = mix(SKY, WHITE, rand() * 0.55);
-      let sx = rr(3.5, 6.5), sy = rr(0.5, 0.9);
-      if (Math.hypot(x - cx, y - cy) < 8) { sx = rr(1.4, 2.4); sy = rr(0.4, 0.6); }
-      add(x, y, skyZ(x) + rr(-1.2, 1.2), Math.atan2(fy, fx), sx, sy, c, mix(c, TEAL_L, 0.4), 0);
-    }
-  }
-
-  // —— 亮黃/青綠點彩 ——
-  for (let i = 0; i < 2400; i++) {
-    const x = rr(-90, 90), y = rr(-10, 48);
-    const [fx, fy] = skyFlow(x, y);
-    const c = rand() < 0.55 ? YELLOW : TEAL_L;
-    add(x, y, skyZ(x) + rr(-0.8, 0.8), Math.atan2(fy, fx), rr(1.6, 3.2), rr(0.4, 0.6), c, mix(c, WHITE, 0.3), 2);
-  }
-
-  // —— 360° 環繞雲層球殼（四周＋天頂）——
-  const SKY_R = 100;
-  const BACK_SKY_N = 18000;
-  for (let i = 0; i < BACK_SKY_N; i++) {
-    const phi = rr(0, TAU);
-    const elev = rr(-0.15, 1.45);
-    const horiz = Math.cos(elev) * SKY_R;
-    const x = Math.sin(phi) * horiz;
-    const z = -Math.cos(phi) * horiz;
-    const y = Math.sin(elev) * SKY_R;
+  function backColor(y, phi, theta) {
     const band = clamp01((y + 18) / 110);
     let c;
     if (band < 0.30) c = mix(DEEP, INDIGO, band / 0.30);
     else if (band < 0.55) c = mix(INDIGO, COBALT, (band - 0.30) / 0.25);
     else if (band < 0.78) c = mix(COBALT, TEAL_D, (band - 0.55) / 0.23);
     else c = mix(TEAL_L, SKY, (band - 0.78) / 0.22);
-    const streak = Math.sin(phi * 4.0 + y * 0.13) * 0.5 + 0.5;
+    const streak = Math.sin(phi * 2.5 + theta * 4.0) * 0.5 + 0.5;
     c = mix(c, SKY, streak * 0.35);
+    return c;
+  }
+  // —— 平坦座標 → 球面座標（z=-40 的方向投影）——
+  function addFlat(x, y, radius, r, sx, sy, c1, c2, k) {
+    const m = Math.hypot(x, y, 40);
+    const dx = x / m, dy = y / m, dz = -40 / m;
+    add(dx * radius, dy * radius, dz * radius, r, sx, sy, c1, c2, k);
+  }
+
+  // —— 統一天穹筆觸 ——
+  function addSkyStroke(theta, phi) {
+    const d = [Math.cos(phi) * Math.sin(theta), Math.sin(phi), -Math.cos(phi) * Math.cos(theta)];
+    const rad = SKY_R + rr(-1.2, 1.2);
+    const px = d[0] * rad, py = d[1] * rad, pz = d[2] * rad;
+    // 正前方權重（|theta|<0.85 為 1，向兩側/背面 smoothstep 衰減至 0）
+    const frontW = 1.0 - smoothstep(0.85, 1.75, Math.abs(theta));
+    // 平坦等效座標（供前方構圖邏輯使用）
+    const u = clamp(40 * Math.tan(theta), -95, 95);
+    const v = clamp(40 * Math.tan(phi) / Math.max(0.25, Math.cos(theta)), -14, 52);
+    // 流場
+    const [fxf, fyf, pd] = frontFlow(u, v);
+    const [fxb, fyb] = backFlow(theta, phi);
+    const fx = fxf * frontW + fxb * (1 - frontW);
+    const fy = fyf * frontW + fyb * (1 - frontW);
+    const m2 = Math.hypot(fx, fy) + 0.0001;
+    const fxr = fx / m2, fyr = fy / m2;
+    // 顏色
+    const [cF, bandF] = frontColor(u, v);
+    const d1f = Math.hypot(u + 6, v - 8);
+    const d2f = Math.hypot(u - 12, v - 5);
+    const vortex = clamp01(Math.exp(-(d1f * d1f) / 140) + Math.exp(-(d2f * d2f) / 110)) * frontW;
+    let cFront = mix(cF, TEAL_L, vortex * 0.35);
+    const flowBoost = clamp01(1 - pd / 10) * frontW;
+    cFront = mix(cFront, WHITE, flowBoost * 0.7);
+    if (flowBoost > 0.5) cFront = mix(cFront, YELLOW, (flowBoost - 0.5) * 1.5);
+    const cBack = backColor(py, phi, theta);
+    let c = mix(cBack, cFront, frontW);
     const j = rr(-0.07, 0.07);
     c = [clamp01(c[0] + j), clamp01(c[1] + j * 0.8), clamp01(c[2] + j * 0.6)];
-    const c2 = mix(c, SKY, 0.4);
-    const rot = rr(-0.22, 0.22) + Math.sin(phi * 3.0 + y * 0.1) * 0.12;
-    add(x, y, z, rot, rr(2.6, 5.4), rr(0.6, 1.0), c, c2, 0);
+    const c2 = bandF > 0.46 ? mix(c, WHITE, 0.4) : mix(c, TEAL_L, 0.45);
+    // 尺寸
+    const backSX = rr(2.6, 5.4), backSY = rr(0.6, 1.0);
+    let frontSX, frontSY;
+    if (d1f < 8 || d2f < 8) { frontSX = rr(1.4, 2.4); frontSY = rr(0.4, 0.6); }
+    else { frontSX = rr(2.8, 5.5) * (0.75 + flowBoost * 0.55); frontSY = rr(0.65, 1.05); }
+    const sx = backSX * (1 - frontW) + frontSX * frontW;
+    const sy = backSY * (1 - frontW) + frontSY * frontW;
+    const r = Math.atan2(fyr, fxr) + rr(-0.05, 0.05);
+    add(px, py, pz, r, sx, sy, c, c2, 0);
   }
 
-  // —— 360° 背景微星（四周環繞）——
-  for (let i = 0; i < 1400; i++) {
-    const phi = rr(0, TAU);
-    const elev = rr(-0.1, 1.4);
-    const horiz = Math.cos(elev) * 88;
-    const x = Math.sin(phi) * horiz;
-    const z = -Math.cos(phi) * horiz;
-    const y = Math.sin(elev) * 88;
-    add(x, y, z, rr(-0.3, 0.3), rr(1.3, 2.3), rr(0.28, 0.45), mix(SKY, WHITE, rand() * 0.5), WHITE, 2);
+  // 前方構圖（密集，theta 集中於前方）
+  for (let i = 0; i < 40000; i++) addSkyStroke(rr(-1.35, 1.35), rr(-0.15, PHI_MAX));
+  // 四周與背面（完整 360 度環繞）
+  for (let i = 0; i < 18000; i++) addSkyStroke(rr(-Math.PI, Math.PI), rr(-0.15, PHI_MAX));
+
+  // —— 渦旋長弧筆觸（前方，球面投影）——
+  for (const [cx, cy, R] of [[-6, 8, 7], [12, 5, 5]]) {
+    for (let i = 0; i < 2400; i++) {
+      const a = rand() * TAU, rad = rr(R * 0.4, R * 2.6);
+      const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad;
+      const [fx, fy] = frontFlow(x, y);
+      const c = mix(SKY, WHITE, rand() * 0.55);
+      let sx = rr(3.5, 6.5), sy = rr(0.5, 0.9);
+      if (Math.hypot(x - cx, y - cy) < 8) { sx = rr(1.4, 2.4); sy = rr(0.4, 0.6); }
+      addFlat(x, y, SKY_R - 2, Math.atan2(fy, fx), sx, sy, c, mix(c, TEAL_L, 0.4), 0);
+    }
   }
 
-  // —— 光暈統一函式（手繪毛邊化）——
-  function glowRings(cx, cy, baseRad, kind2) {
+  // —— 亮黃/青綠點彩（前方，球面投影）——
+  for (let i = 0; i < 2400; i++) {
+    const x = rr(-90, 90), y = rr(-10, 48);
+    const [fx, fy] = frontFlow(x, y);
+    const c = rand() < 0.55 ? YELLOW : TEAL_L;
+    addFlat(x, y, SKY_R - 1.5, Math.atan2(fy, fx), rr(1.6, 3.2), rr(0.4, 0.6), c, mix(c, WHITE, 0.3), 2);
+  }
+
+  // —— 光暈統一函式：手繪毛邊化 ——
+  function glowRings(cx, cy, baseRad, kind2, radius) {
     for (let ring = 1; ring <= 3; ring++) {
       const radBase = baseRad + ring * 0.85;
       const count = 26 + ring * 12;
@@ -156,39 +177,39 @@ export function buildScene() {
         const fade = 1.0 - (ring - 1) * 0.18;
         const c = mix(YELLOW, SKY, clamp01(0.30 + ((ring - 1) / 2) * 0.60 + rand() * 0.25));
         const cc = [c[0] * fade, c[1] * fade, c[2] * fade];
-        add(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, -28.6,
-            a + Math.PI / 2 + rr(-0.28, 0.28), rr(1.4, 2.2 + ring * 0.8), rr(0.35, 0.5), cc, mix(cc, SKY, 0.4), kind2);
+        addFlat(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, radius,
+                a + Math.PI / 2 + rr(-0.28, 0.28), rr(1.4, 2.2 + ring * 0.8), rr(0.35, 0.5), cc, mix(cc, SKY, 0.4), kind2);
       }
     }
   }
 
-  // —— 10 顆星辰（前景保留）——
+  // —— 10 顆星辰（前方，球面投影）——
   const STARS = [[-38, 24], [-24, 14], [-8, 28], [2, 17], [14, 26], [24, 10], [40, 8], [-34, 6], [-4, 10], [20, 32]];
   for (const [sx, sy] of STARS) {
     const size = rr(0.8, 1.5);
     for (let j = 0; j < 34; j++) {
       const a = rand() * TAU, d = rand() * size * 0.7;
       const c = mix(WHITE, YELLOW, rand() * 0.4);
-      add(sx + Math.cos(a) * d, sy + Math.sin(a) * d, -29, a + Math.PI / 2, rr(1.4, 2.2), rr(0.35, 0.5), c, mix(c, SKY, 0.35), 2);
+      addFlat(sx + Math.cos(a) * d, sy + Math.sin(a) * d, SKY_R - 3, a + Math.PI / 2, rr(1.4, 2.2), rr(0.35, 0.5), c, mix(c, SKY, 0.35), 2);
     }
-    glowRings(sx, sy, size * 0.9, 2);
+    glowRings(sx, sy, size * 0.9, 2, SKY_R - 3.5);
   }
 
-  // —— 右上金橘新月（前景保留）——
+  // —— 右上金橘新月（前方，球面投影）——
   {
     const mx = 32, my = 22, R = 4.5;
     for (let j = 0; j < 90; j++) {
       const a = rr(-1.9, 1.9), rad = R + rr(-0.5, 0.5);
-      add(mx + Math.cos(a) * rad, my + Math.sin(a) * rad, -28, a + Math.PI / 2, rr(2.2, 4.2), rr(0.6, 0.95), mix(ORANGE, YELLOW, rand()), YELLOW, 1);
+      addFlat(mx + Math.cos(a) * rad, my + Math.sin(a) * rad, SKY_R - 3.5, a + Math.PI / 2, rr(2.2, 4.2), rr(0.6, 0.95), mix(ORANGE, YELLOW, rand()), YELLOW, 1);
     }
     for (let j = 0; j < 40; j++) {
       const a = rr(-1.4, 1.4), rad = rr(1.1, 3.1);
-      add(mx + Math.cos(a) * rad, my + Math.sin(a) * rad, -27.8, a + Math.PI / 2, rr(1.8, 3.4), rr(0.55, 0.85), mix(ORANGE, YELLOW, rand() * 0.6), ORANGE, 1);
+      addFlat(mx + Math.cos(a) * rad, my + Math.sin(a) * rad, SKY_R - 3.2, a + Math.PI / 2, rr(1.8, 3.4), rr(0.55, 0.85), mix(ORANGE, YELLOW, rand() * 0.6), ORANGE, 1);
     }
-    glowRings(mx, my, R + 0.6, 1);
+    glowRings(mx, my, R + 0.6, 1, SKY_R - 3.8);
   }
 
-  // —— 左前景絲柏樹（保留）——
+  // —— 左前景絲柏樹 ——
   {
     const baseY = -28;
     const BRANCHES = [
@@ -215,7 +236,7 @@ export function buildScene() {
     }
   }
 
-  // —— 前方扇形三層山脈（保留）——
+  // —— 前方扇形三層山脈 ——
   const LAYERS = [
     { z: -26, fn: x => -8 + Math.sin(x * 0.11 + 1.3) * 2.2 + Math.sin(x * 0.23 + 0.4) * 1.5 + Math.sin(x * 0.041 + 2.1) * 2.2, base: MTN_FAR, hi: HI_FAR, xStep: 1.6, yStep: 2.7 },
     { z: -18, fn: x => -11 + Math.sin(x * 0.09 + 2.0) * 2.4 + Math.sin(x * 0.19 + 0.9) * 1.6 + Math.sin(x * 0.033 + 0.3) * 1.9, base: MTN_MID, hi: HI_MID, xStep: 1.5, yStep: 2.4 },
@@ -223,7 +244,7 @@ export function buildScene() {
   ];
   for (const L of LAYERS) {
     for (let x = -82; x <= 82; x += L.xStep) {
-      const z = arcZ(L.z, x);
+      const z = -10 + 0.0008 * x * x + (L.z - -10);
       const ridge = L.fn(x);
       const slope = (L.fn(x + 2) - L.fn(x - 2)) / 4;
       add(x, ridge, z, Math.atan2(slope, 1), 1.5, 0.3, L.hi, mix(L.hi, WHITE, 0.3), 4);
@@ -235,7 +256,7 @@ export function buildScene() {
     }
   }
 
-  // —— 360° 環形山脈（背面與兩側，銜接前方扇形山脈）——
+  // —— 360° 環形山脈 ——
   const RING_LAYERS = [
     { R: 80, base: MTN_FAR, hi: HI_FAR, xStep: 1.9, yStep: 3.0, sMul: 1.35, fn: x => -8 + Math.sin(x * 0.11 + 1.3) * 2.2 + Math.sin(x * 0.23 + 0.4) * 1.5 + Math.sin(x * 0.041 + 2.1) * 2.2 },
     { R: 74, base: MTN_MID, hi: HI_MID, xStep: 1.8, yStep: 2.6, sMul: 1.25, fn: x => -11 + Math.sin(x * 0.09 + 2.0) * 2.4 + Math.sin(x * 0.19 + 0.9) * 1.6 + Math.sin(x * 0.033 + 0.3) * 1.9 },
@@ -256,7 +277,7 @@ export function buildScene() {
     }
   }
 
-  // —— 小鎮（前景保留）——
+  // —— 小鎮 ——
   const HOUSES = [-48, -41, -34, -27, -21, -16, -11, -6, 9, 14, 19, 24, 29, 35, 40, 45, -44, -13];
   for (const hx of HOUSES) {
     const hz = rr(-14, -4);
@@ -274,7 +295,7 @@ export function buildScene() {
     add(hx + rr(-1.2, 1.2), hy + h * 0.3, hz, Math.PI / 2, 0.9, 0.42, WIN, ORANGE, 5);
   }
 
-  // —— 灰藍教堂鐘樓（前景保留）——
+  // —— 灰藍教堂鐘樓 ——
   {
     const cx = 4, cyBase = -17, cz = -9;
     const WALL = hex('#5a6b8c'), WALL_HI = hex('#93c5fd'), ROOF_C = hex('#3f4f73');
@@ -290,7 +311,7 @@ export function buildScene() {
     add(cx, cyBase + 4.5, cz, Math.PI / 2, 1.1, 0.5, WIN, YELLOW, 5);
   }
 
-  // —— 45 叢灌木叢（360° 環繞）——
+  // —— 360° 環繞灌木叢 ——
   for (let i = 0; i < 45; i++) {
     const phi = rr(0, TAU);
     const rad = rr(18, 58);
@@ -305,7 +326,7 @@ export function buildScene() {
     }
   }
 
-  // —— 前景地面：360° 立體起伏草坡（圓盤半徑 65）——
+  // —— 360° 立體起伏草坡 ——
   const GR_DEEP = hex('#0d2b22'), GR_BLUE = hex('#123842');
   const GR_OLIVE = hex('#2d5a27'), GR_LIME = hex('#4d7c2c'), GR_OCHRE = hex('#856822');
 
@@ -341,9 +362,7 @@ export function buildScene() {
     const phi = rr(0, TAU);
     addGroundStroke(Math.cos(phi) * rad, Math.sin(phi) * rad);
   }
-  for (let i = 0; i < 5000; i++) {
-    addGroundStroke(rr(-75, 75), rr(-8, 16));
-  }
+  for (let i = 0; i < 5000; i++) addGroundStroke(rr(-75, 75), rr(-8, 16));
 
   for (let x = -74; x <= 74; x += 2.2) {
     const z = rr(-8, 16);

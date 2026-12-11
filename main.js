@@ -13,10 +13,12 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1d45);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 400);
-camera.position.set(0, 2.5, 40);
+const FRONT_POS = new THREE.Vector3(0, 2.5, 40);
+const FRONT_TGT = new THREE.Vector3(0, 2, 0);
+camera.position.copy(FRONT_POS);
 
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 2, -10);
+controls.target.copy(FRONT_TGT);
 controls.enablePan = true;
 controls.panSpeed = 1.2;
 controls.enableDamping = true;
@@ -36,7 +38,7 @@ geo.setAttribute('aKind', new THREE.InstancedBufferAttribute(data.kinds, 1));
 geo.setAttribute('aRotation', new THREE.InstancedBufferAttribute(data.rotations, 1));
 geo.setAttribute('aScale', new THREE.InstancedBufferAttribute(data.scales, 2));
 
-// —— 鍵盤 WASD + Q/E ——
+// —— 鍵盤 WASD + Q/E + Space ——
 const keys = {};
 window.addEventListener('keydown', e => { keys[e.code] = true; });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
@@ -168,7 +170,6 @@ const mat = new THREE.ShaderMaterial({
     float fbm(vec2 p) {
       return noise(p) * 0.55 + noise(p * 2.13 + 17.3) * 0.30 + noise(p * 4.7 + 41.2) * 0.15;
     }
-
     float heightAt(vec2 p) {
       float bristles = sin(p.y * 18.0 + vSeed * 40.0) * 0.55
                      + sin(p.y * 37.0 + vSeed * 80.0) * 0.30
@@ -215,7 +216,7 @@ const mat = new THREE.ShaderMaterial({
       col += vec3(0.14, 0.12, 0.06) * vGlow;
       col += vec3(0.16, 0.07, 0.02) * vFlicker;
 
-      // 遠景大氣霧（只作用於非天空筆觸：山脈/建築/灌木/草坡/樹）
+      // 遠景大氣霧（只作用於非天空筆觸）
       float skyMask = (vKind < 0.5 || (vKind >= 1.0 && vKind <= 2.5)) ? 1.0 : 0.0;
       float fog = smoothstep(70.0, 150.0, vDist) * (1.0 - skyMask);
       col = mix(col, vec3(0.043, 0.114, 0.27), fog);
@@ -248,7 +249,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// —— 飛行漫遊速度向量 ——
+// —— 飛行漫遊 ——
 const vel = new THREE.Vector3();
 const fwd = new THREE.Vector3();
 const right = new THREE.Vector3();
@@ -256,12 +257,25 @@ const move = new THREE.Vector3();
 const IDLE = new THREE.Vector3();
 const SPEED = 16;
 
+function resetView() {
+  camera.position.copy(FRONT_POS);
+  controls.target.copy(FRONT_TGT);
+  vel.set(0, 0, 0);
+  controls.update();
+}
+
 let frames = 0, last = performance.now();
 const clock = new THREE.Clock();
 function tick() {
   requestAnimationFrame(tick);
   const dt = Math.min(clock.getDelta(), 0.05);
   mat.uniforms.uTime.value = clock.elapsedTime;
+
+  // —— Space：一鍵重置 ——
+  if (keys['Space']) {
+    keys['Space'] = false;
+    resetView();
+  }
 
   // —— WASD + Q/E ——
   camera.getWorldDirection(fwd);
@@ -273,16 +287,28 @@ function tick() {
   if (keys['KeyA']) move.sub(right);
   if (keys['KeyE']) move.y += 1;
   if (keys['KeyQ']) move.y -= 1;
-  const targetVel = move.lengthSq() > 0 ? move.normalize().multiplyScalar(SPEED) : IDLE;
+  const moving = move.lengthSq() > 0;
+  const targetVel = moving ? move.normalize().multiplyScalar(SPEED) : IDLE;
   vel.lerp(targetVel, 1 - Math.pow(0.002, dt));
   camera.position.addScaledVector(vel, dt);
-  controls.target.addScaledVector(vel, dt);
+
+  // —— 同步 target 為相機正前方 12 單位（移動時）——
+  if (moving) {
+    camera.getWorldDirection(fwd);
+    controls.target.copy(camera.position).addScaledVector(fwd, 12);
+  }
 
   controls.update();
 
   // —— 空氣牆 ——
   applySafe(camera.position);
   applySafe(controls.target);
+
+  // —— 牆後再同步 target（防止 target 被平滑推回後與視線脫節）——
+  if (moving) {
+    camera.getWorldDirection(fwd);
+    controls.target.copy(camera.position).addScaledVector(fwd, 12);
+  }
 
   raycaster.setFromCamera(pointer, camera);
   if (raycaster.ray.intersectPlane(hoverPlane, hitPoint)) {
@@ -297,7 +323,7 @@ function updateHud() {
   const now = performance.now();
   const fps = Math.round(frames * 1000 / (now - last));
   frames = 0; last = now;
-  if (hud) hud.textContent = `FPS ${fps} · 筆觸 ${count.toLocaleString()} · WASD 漫遊 / Q,E 升降`;
+  if (hud) hud.textContent = `FPS ${fps} · 筆觸 ${count.toLocaleString()} · WASD 漫遊 / Q,E 升降 / Space 重置`;
 }
 setInterval(updateHud, 500);
-if (hud) hud.textContent = `FPS -- · 筆觸 ${count.toLocaleString()} · WASD 漫遊 / Q,E 升降`;
+if (hud) hud.textContent = `FPS -- · 筆觸 ${count.toLocaleString()} · WASD 漫遊 / Q,E 升降 / Space 重置`;
