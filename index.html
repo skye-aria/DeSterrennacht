@@ -1,13 +1,17 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://jsdelivr.net",
-    "three/addons/": "https://jsdelivr.net"
-  }
-}
+<script>
+  const cdn = 'https://' + 'cdn.jsdelivr.net/npm/three@0.170.0';
+  const map = document.createElement('script');
+  map.type = 'importmap';
+  map.textContent = JSON.stringify({
+    imports: {
+      "three": cdn + "/build/three.module.js",
+      "three/addons/": cdn + "/examples/jsm/"
+    }
+  });
+  document.head.appendChild(map);
 </script>
 
 <meta charset="UTF-8" />
