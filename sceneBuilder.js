@@ -44,13 +44,14 @@ export function buildScene() {
   const PHI_MAX = Math.PI * 0.49;
 
   // —— 前方構圖：2D 流場（渦旋 + 斜貫光帶）——
+  // 注意：渦旋衰減分母已收銳利（120→38、75→22），半徑縮小約 45%
   const bandY = x => lerp(-8, 22, (55 - x) / 110) + Math.sin(x * 0.09) * 2.4;
   function frontFlow(u, v) {
     const d1 = Math.hypot(u + 6, v - 8) + 0.001;
-    const w1 = Math.exp(-(d1 * d1) / 120) * 1.6;
+    const w1 = Math.exp(-(d1 * d1) / 38) * 1.9;
     const f1x = (v - 8) / d1 * w1, f1y = -(u + 6) / d1 * w1;
     const d2 = Math.hypot(u - 12, v - 5) + 0.001;
-    const w2 = Math.exp(-(d2 * d2) / 75) * 1.6;
+    const w2 = Math.exp(-(d2 * d2) / 22) * 1.9;
     const f2x = -(v - 5) / d2 * w2, f2y = (u - 12) / d2 * w2;
     const pd = Math.abs(v - bandY(u));
     const wB = Math.exp(-(pd * pd) / 24);
@@ -118,21 +119,32 @@ export function buildScene() {
     const [cF, bandF] = frontColor(u, v);
     const d1f = Math.hypot(u + 6, v - 8);
     const d2f = Math.hypot(u - 12, v - 5);
-    const vortex = clamp01(Math.exp(-(d1f * d1f) / 140) + Math.exp(-(d2f * d2f) / 110)) * frontW;
-    let cFront = mix(cF, TEAL_L, vortex * 0.35);
-    const flowBoost = clamp01(1 - pd / 10) * frontW;
-    cFront = mix(cFront, WHITE, flowBoost * 0.7);
-    if (flowBoost > 0.5) cFront = mix(cFront, YELLOW, (flowBoost - 0.5) * 1.5);
+    const vortex = clamp01(Math.exp(-(d1f * d1f) / 38) + Math.exp(-(d2f * d2f) / 22)) * frontW;
+    // 流場白化：渦旋內幾乎不加，讓渦旋保持深淺線條感
+    const flowBoost = clamp01(1 - pd / 10) * frontW * (1 - vortex * 0.85);
+    let cFront = mix(cF, TEAL_D, vortex * 0.22);
+    cFront = mix(cFront, WHITE, flowBoost * 0.45);
+    if (flowBoost > 0.5) cFront = mix(cFront, YELLOW, (flowBoost - 0.5) * 1.2);
+    // 渦旋內：深普魯士藍 + 鈷藍 + 青綠交錯，少量細長乳白流線
+    if (vortex > 0.15) {
+      const vT = clamp01(vortex);
+      cFront = mix(cFront, COBALT, vT * 0.45);
+      if (rand() < vT * 0.55) cFront = mix(cFront, TEAL_L, 0.55);
+    }
     const cBack = backColor(py, phi, theta);
     let c = mix(cBack, cFront, frontW);
+    // 渦旋內的細長乳白流線（細長筆觸、高明度）
+    const isThinStream = vortex > 0.35 && rand() < vortex * 0.42;
+    if (isThinStream) c = mix(WHITE, cFront, 0.22);
     const j = rr(-0.07, 0.07);
     c = [clamp01(c[0] + j), clamp01(c[1] + j * 0.8), clamp01(c[2] + j * 0.6)];
     const c2 = bandF > 0.46 ? mix(c, WHITE, 0.4) : mix(c, TEAL_L, 0.45);
     // 尺寸
     const backSX = rr(2.6, 5.4), backSY = rr(0.6, 1.0);
     let frontSX, frontSY;
-    if (d1f < 8 || d2f < 8) { frontSX = rr(1.4, 2.4); frontSY = rr(0.4, 0.6); }
-    else { frontSX = rr(2.8, 5.5) * (0.75 + flowBoost * 0.55); frontSY = rr(0.65, 1.05); }
+    if (isThinStream) { frontSX = rr(1.4, 2.6); frontSY = rr(0.30, 0.42); }
+    else if (d1f < 8 || d2f < 8) { frontSX = rr(1.3, 2.2); frontSY = rr(0.34, 0.50); }
+    else { frontSX = rr(2.8, 5.5) * (0.75 + flowBoost * 0.45); frontSY = rr(0.65, 1.05); }
     const sx = backSX * (1 - frontW) + frontSX * frontW;
     const sy = backSY * (1 - frontW) + frontSY * frontW;
     const r = Math.atan2(fyr, fxr) + rr(-0.05, 0.05);
@@ -145,14 +157,28 @@ export function buildScene() {
   for (let i = 0; i < 18000; i++) addSkyStroke(rr(-Math.PI, Math.PI), rr(-0.15, PHI_MAX));
 
   // —— 渦旋長弧筆觸（前方，球面投影）——
+  // 三色分流：細長乳白流線 / 鈷藍-青綠 / 深普魯士藍，呈螺旋深淺線條
   for (const [cx, cy, R] of [[-6, 8, 7], [12, 5, 5]]) {
     for (let i = 0; i < 2400; i++) {
       const a = rand() * TAU, rad = rr(R * 0.4, R * 2.6);
       const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad;
       const [fx, fy] = frontFlow(x, y);
-      const c = mix(SKY, WHITE, rand() * 0.55);
-      let sx = rr(3.5, 6.5), sy = rr(0.5, 0.9);
-      if (Math.hypot(x - cx, y - cy) < 8) { sx = rr(1.4, 2.4); sy = rr(0.4, 0.6); }
+      const roll = rand();
+      let c, sx, sy;
+      if (roll < 0.45) {
+        // 細長乳白流線
+        c = mix(WHITE, TEAL_L, rand() * 0.3);
+        sx = rr(2.5, 5.5); sy = rr(0.32, 0.48);
+      } else if (roll < 0.75) {
+        // 鈷藍 / 青綠
+        c = mix(COBALT, TEAL_D, rand() * 0.55);
+        sx = rr(1.6, 3.0); sy = rr(0.38, 0.52);
+      } else {
+        // 深普魯士藍 / 靛藍
+        c = mix(DEEP, INDIGO, rand() * 0.6);
+        sx = rr(1.6, 2.8); sy = rr(0.36, 0.50);
+      }
+      if (Math.hypot(x - cx, y - cy) < 8) { sx = Math.min(sx, 2.2); sy = Math.min(sy, 0.44); }
       addFlat(x, y, SKY_R - 2, Math.atan2(fy, fx), sx, sy, c, mix(c, TEAL_L, 0.4), 0);
     }
   }
@@ -163,6 +189,24 @@ export function buildScene() {
     const [fx, fy] = frontFlow(x, y);
     const c = rand() < 0.55 ? YELLOW : TEAL_L;
     addFlat(x, y, SKY_R - 1.5, Math.atan2(fy, fx), rr(1.6, 3.2), rr(0.4, 0.6), c, mix(c, WHITE, 0.3), 2);
+  }
+
+  // —— 碎黃/青綠/乳白/靛紫油彩點綴（360° 全天穹）——
+  for (let i = 0; i < 9000; i++) {
+    const theta = rr(-Math.PI, Math.PI);
+    const phi = rr(0.05, PHI_MAX);
+    const d = [Math.cos(phi) * Math.sin(theta), Math.sin(phi), -Math.cos(phi) * Math.cos(theta)];
+    const rad = SKY_R - rr(1.5, 3.0);
+    const x = d[0] * rad, y = d[1] * rad, z = d[2] * rad;
+    const [fx, fy] = backFlow(theta, phi);
+    const r = Math.atan2(fy, fx) + rr(-0.1, 0.1);
+    const roll = rand();
+    let c;
+    if (roll < 0.34) c = YELLOW;
+    else if (roll < 0.62) c = TEAL_L;
+    else if (roll < 0.82) c = WHITE;
+    else c = mix(INDIGO, COBALT, rand());
+    add(x, y, z, r, rr(1.3, 3.0), rr(0.34, 0.50), c, mix(c, SKY, 0.35), 2);
   }
 
   // —— 光暈統一函式：手繪毛邊化 ——
