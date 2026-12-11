@@ -4,6 +4,9 @@ import { buildScene } from './sceneBuilder.js';
 
 const hud = document.getElementById('hud');
 const canvas = document.getElementById('scene');
+const tourBtn = document.getElementById('tourBtn');
+const hideBtn = document.getElementById('hideBtn');
+const eyeBtn = document.getElementById('eyeBtn');
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -38,10 +41,8 @@ geo.setAttribute('aKind', new THREE.InstancedBufferAttribute(data.kinds, 1));
 geo.setAttribute('aRotation', new THREE.InstancedBufferAttribute(data.rotations, 1));
 geo.setAttribute('aScale', new THREE.InstancedBufferAttribute(data.scales, 2));
 
-// —— 鍵盤 WASD + Q/E + Space ——
+// —— 鍵盤狀態 ——
 const keys = {};
-window.addEventListener('keydown', e => { keys[e.code] = true; });
-window.addEventListener('keyup', e => { keys[e.code] = false; });
 
 // —— 滑鼠 3D 微風互動狀態 ——
 const uMouse = { value: new THREE.Vector3(999, 999, -20) };
@@ -68,6 +69,60 @@ function applySafe(v) {
   );
   v.lerp(clampedV, 0.18);
 }
+
+// —— 飛行漫遊向量 ——
+const vel = new THREE.Vector3();
+const fwd = new THREE.Vector3();
+const right = new THREE.Vector3();
+const move = new THREE.Vector3();
+const IDLE = new THREE.Vector3();
+const SPEED = 16;
+
+// —— 自動導覽（電影運鏡）——
+let autoTour = false;
+const desiredPos = new THREE.Vector3();
+const desiredTgt = new THREE.Vector3();
+
+function setAutoTour(v) {
+  autoTour = v;
+  tourBtn.textContent = v ? '⏸ 停止導覽' : '🎬 自動導覽';
+  tourBtn.classList.toggle('active', v);
+}
+
+function resetView() {
+  camera.position.copy(FRONT_POS);
+  controls.target.copy(FRONT_TGT);
+  vel.set(0, 0, 0);
+  controls.update();
+}
+
+function toggleUI() {
+  const hidden = document.body.classList.toggle('ui-hidden');
+  hideBtn.textContent = hidden ? '👁 顯示介面' : '👁 隱藏介面';
+}
+
+// —— UI 事件 ——
+tourBtn.addEventListener('click', () => setAutoTour(!autoTour));
+hideBtn.addEventListener('click', toggleUI);
+eyeBtn.addEventListener('click', toggleUI);
+
+// —— 鍵盤 ——
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.repeat) return;
+  const c = e.code;
+  if (c === 'KeyT') setAutoTour(!autoTour);
+  else if (c === 'KeyH') toggleUI();
+  else if (c === 'Space') { resetView(); setAutoTour(false); }
+  else if (c === 'KeyW' || c === 'KeyA' || c === 'KeyS' || c === 'KeyD' || c === 'KeyQ' || c === 'KeyE') {
+    if (autoTour) setAutoTour(false);   // 手動移動 → 自動關閉導覽
+  }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// —— 滑鼠拖曳 / 滾輪 → 自動關閉導覽 ——
+controls.addEventListener('start', () => { if (autoTour) setAutoTour(false); });
+canvas.addEventListener('wheel', () => { if (autoTour) setAutoTour(false); }, { passive: true });
 
 const mat = new THREE.ShaderMaterial({
   uniforms: { uTime: { value: 0 }, uMouse: uMouse },
@@ -249,53 +304,53 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// —— 飛行漫遊 ——
-const vel = new THREE.Vector3();
-const fwd = new THREE.Vector3();
-const right = new THREE.Vector3();
-const move = new THREE.Vector3();
-const IDLE = new THREE.Vector3();
-const SPEED = 16;
-
-function resetView() {
-  camera.position.copy(FRONT_POS);
-  controls.target.copy(FRONT_TGT);
-  vel.set(0, 0, 0);
-  controls.update();
-}
-
 let frames = 0, last = performance.now();
 const clock = new THREE.Clock();
+
 function tick() {
   requestAnimationFrame(tick);
   const dt = Math.min(clock.getDelta(), 0.05);
   mat.uniforms.uTime.value = clock.elapsedTime;
 
-  // —— Space：一鍵重置 ——
-  if (keys['Space']) {
-    keys['Space'] = false;
-    resetView();
-  }
-
-  // —— WASD + Q/E ——
-  camera.getWorldDirection(fwd);
-  right.crossVectors(fwd, camera.up).normalize();
-  move.set(0, 0, 0);
-  if (keys['KeyW']) move.add(fwd);
-  if (keys['KeyS']) move.sub(fwd);
-  if (keys['KeyD']) move.add(right);
-  if (keys['KeyA']) move.sub(right);
-  if (keys['KeyE']) move.y += 1;
-  if (keys['KeyQ']) move.y -= 1;
-  const moving = move.lengthSq() > 0;
-  const targetVel = moving ? move.normalize().multiplyScalar(SPEED) : IDLE;
-  vel.lerp(targetVel, 1 - Math.pow(0.002, dt));
-  camera.position.addScaledVector(vel, dt);
-
-  // —— 同步 target 為相機正前方 12 單位（移動時）——
-  if (moving) {
+  if (autoTour) {
+    // —— 電影級自動運鏡（多頻率正弦波平滑軌道）——
+    const t = clock.elapsedTime;
+    const s = 0.5 + 0.5 * Math.sin(t * 0.11);          // 慢速 ping-pong：全景 ↔ 推進
+    desiredPos.set(
+      Math.sin(t * 0.16) * 10 - 13 * s,                  // 緩慢橫移 + 朝絲柏樹側推進
+      3.5 + 5.5 * s + Math.sin(t * 0.31) * 0.8,          // 隨推進微升
+      40 - 22 * s + Math.sin(t * 0.07) * 3               // 從全景向小鎮推進
+    );
+    desiredTgt.set(
+      Math.sin(t * 0.13 + 0.6) * 8,
+      3 + 13 * s + Math.sin(t * 0.23) * 1.2,             // 隨推進仰望渦旋/新月
+      -6 - 24 * s
+    );
+    const k = 1 - Math.pow(0.02, dt);
+    camera.position.lerp(desiredPos, k);
+    controls.target.lerp(desiredTgt, k);
+    vel.set(0, 0, 0);
+  } else {
+    // —— WASD + Q/E ——
     camera.getWorldDirection(fwd);
-    controls.target.copy(camera.position).addScaledVector(fwd, 12);
+    right.crossVectors(fwd, camera.up).normalize();
+    move.set(0, 0, 0);
+    if (keys['KeyW']) move.add(fwd);
+    if (keys['KeyS']) move.sub(fwd);
+    if (keys['KeyD']) move.add(right);
+    if (keys['KeyA']) move.sub(right);
+    if (keys['KeyE']) move.y += 1;
+    if (keys['KeyQ']) move.y -= 1;
+    const moving = move.lengthSq() > 0;
+    const targetVel = moving ? move.normalize().multiplyScalar(SPEED) : IDLE;
+    vel.lerp(targetVel, 1 - Math.pow(0.002, dt));
+    camera.position.addScaledVector(vel, dt);
+
+    // —— 同步 target 為相機正前方 12 單位（移動時）——
+    if (moving) {
+      camera.getWorldDirection(fwd);
+      controls.target.copy(camera.position).addScaledVector(fwd, 12);
+    }
   }
 
   controls.update();
@@ -304,8 +359,8 @@ function tick() {
   applySafe(camera.position);
   applySafe(controls.target);
 
-  // —— 牆後再同步 target（防止 target 被平滑推回後與視線脫節）——
-  if (moving) {
+  // —— 移動後再同步 target（防止 target 被平滑推回後與視線脫節）——
+  if (!autoTour && move.lengthSq() > 0) {
     camera.getWorldDirection(fwd);
     controls.target.copy(camera.position).addScaledVector(fwd, 12);
   }
@@ -323,7 +378,9 @@ function updateHud() {
   const now = performance.now();
   const fps = Math.round(frames * 1000 / (now - last));
   frames = 0; last = now;
-  if (hud) hud.textContent = `FPS ${fps} · 筆觸 ${count.toLocaleString()} · WASD 漫遊 / Q,E 升降 / Space 重置`;
+  if (hud) {
+    hud.textContent = `FPS ${fps} · 筆觸 ${count.toLocaleString()} · ${autoTour ? '🎬 自動導覽中' : 'WASD 漫遊'} / H 隱藏`;
+  }
 }
 setInterval(updateHud, 500);
-if (hud) hud.textContent = `FPS -- · 筆觸 ${count.toLocaleString()} · WASD 漫遊 / Q,E 升降 / Space 重置`;
+if (hud) hud.textContent = `FPS -- · 筆觸 ${count.toLocaleString()}`;
